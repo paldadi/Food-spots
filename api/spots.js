@@ -1,17 +1,21 @@
 // Vercel Serverless Function: /api/spots?lat=..&lng=..&type=restaurant&radius=1000
+// type=random sucht über mehrere Kategorien gleichzeitig.
 // Der Google-Schlüssel liegt NUR hier auf dem Server (Umgebungsvariable GOOGLE_API_KEY).
 
-const ERLAUBTE_TYPEN = [
-  "restaurant",
-  "cafe",
-  "bar",
-  "fast_food_restaurant",
-  "ice_cream_shop",
-  "park",
-];
+const TYPEN = {
+  restaurant: ["restaurant"],
+  cafe: ["cafe"],
+  bar: ["bar"],
+  fast_food_restaurant: ["fast_food_restaurant"],
+  ice_cream_shop: ["ice_cream_shop"],
+  park: ["park"],
+  random: ["restaurant", "cafe", "fast_food_restaurant", "bar", "ice_cream_shop"],
+};
 
-// Nur Felder der "Pro"-Stufe -> 5.000 freie Anfragen pro Monat.
-// (Bewertungen/Öffnungszeiten würden in die teurere "Enterprise"-Stufe mit nur 1.000 frei fallen.)
+// Mit Bewertungen = "Enterprise"-Stufe -> nur 1.000 freie Anfragen pro Monat.
+// Ohne Bewertungen = "Pro"-Stufe -> 5.000 frei. Umschalten in Vercel: MIT_BEWERTUNGEN=false
+const MIT_BEWERTUNGEN = process.env.MIT_BEWERTUNGEN !== "false";
+
 const FIELD_MASK = [
   "places.id",
   "places.displayName",
@@ -19,6 +23,8 @@ const FIELD_MASK = [
   "places.location",
   "places.primaryTypeDisplayName",
   "places.googleMapsUri",
+  "places.photos",
+  ...(MIT_BEWERTUNGEN ? ["places.rating", "places.userRatingCount"] : []),
 ].join(",");
 
 // Schutz 1: Cache (gleiche Gegend + Kategorie = keine neue Google-Anfrage)
@@ -32,13 +38,13 @@ let zaehler = { tag: "", n: 0 };
 module.exports = async function handler(req, res) {
   const lat = Number(req.query.lat);
   const lng = Number(req.query.lng);
-  const type = String(req.query.type || "restaurant");
+  const type = String(req.query.type || "random");
   const radius = Math.min(Math.max(Number(req.query.radius) || 1000, 200), 5000);
 
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
     return res.status(400).json({ error: "Ungültiger Standort." });
   }
-  if (!ERLAUBTE_TYPEN.includes(type)) {
+  if (!TYPEN[type]) {
     return res.status(400).json({ error: "Ungültige Kategorie." });
   }
   if (!process.env.GOOGLE_API_KEY) {
@@ -52,7 +58,6 @@ module.exports = async function handler(req, res) {
 
   const hit = cache.get(key);
   if (hit && Date.now() - hit.zeit < CACHE_MS) {
-    res.setHeader("Cache-Control", "public, s-maxage=3600");
     return res.status(200).json({ places: hit.places, cached: true });
   }
 
@@ -72,8 +77,8 @@ module.exports = async function handler(req, res) {
         "X-Goog-FieldMask": FIELD_MASK,
       },
       body: JSON.stringify({
-        includedTypes: [type],
-        maxResultCount: 12,
+        includedTypes: TYPEN[type],
+        maxResultCount: 20,
         rankPreference: "POPULARITY",
         languageCode: "de",
         locationRestriction: {
@@ -85,7 +90,7 @@ module.exports = async function handler(req, res) {
     if (!r.ok) {
       const t = await r.text();
       console.error("Google Fehler", r.status, t);
-      return res.status(502).json({ error: "Google hat die Anfrage abgelehnt." });
+      return res.status(502).json({ error: "Google hat die Anfrage abgelehnt. Prüf API und Abrechnung." });
     }
 
     const data = await r.json();
@@ -97,10 +102,16 @@ module.exports = async function handler(req, res) {
       lng: p.location && p.location.longitude,
       kind: p.primaryTypeDisplayName && p.primaryTypeDisplayName.text,
       url: p.googleMapsUri,
+      photo: p.photos && p.photos[0] ? p.photos[0].name : null,
+      photoBy:
+        p.photos && p.photos[0] && p.photos[0].authorAttributions && p.photos[0].authorAttributions[0]
+          ? p.photos[0].authorAttributions[0].displayName
+          : null,
+      rating: p.rating || null,
+      ratingCount: p.userRatingCount || 0,
     }));
 
     cache.set(key, { zeit: Date.now(), places });
-    res.setHeader("Cache-Control", "public, s-maxage=3600");
     return res.status(200).json({ places, cached: false });
   } catch (e) {
     console.error(e);
