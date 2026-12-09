@@ -11,21 +11,21 @@
   main { max-width: 560px; margin: 0 auto; padding: 20px 16px 60px; }
   h1 { font-size: 28px; margin: 8px 0 4px; }
   p.sub { color: var(--mute); margin: 0 0 18px; }
-  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
-  .chip { border:2px solid var(--ink); background:#fff; color:var(--ink); padding:8px 14px; border-radius:999px; font-size:15px; cursor:pointer; }
-  .chip.on { background:var(--ink); color:#fff; }
+  #rand { width:100%; background:var(--acc); color:#fff; border:0; border-radius:16px; padding:20px; font-size:20px; font-weight:800; cursor:pointer; margin-bottom:12px; }
+  #rand:disabled { opacity:.6; }
   .row { display:flex; gap:10px; margin-bottom:16px; }
-  select, button.main { font-size:16px; padding:12px 14px; border-radius:12px; border:2px solid var(--ink); }
-  select { background:#fff; flex:1; }
-  button.main { background:var(--acc); color:#fff; border-color:var(--acc); font-weight:700; flex:2; cursor:pointer; }
-  button.main:disabled { opacity:.6; }
+  select { font-size:16px; padding:12px 14px; border-radius:12px; border:2px solid var(--ink); background:#fff; flex:1; min-width:0; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 10px; }
+  .chip { border:2px solid var(--ink); background:#fff; color:var(--ink); padding:8px 14px; border-radius:999px; font-size:15px; cursor:pointer; }
   .card { background:var(--card); border-radius:16px; padding:14px 16px; margin-bottom:10px; box-shadow:0 2px 8px #0001; }
-  .card.pick { outline:3px solid var(--acc); }
   .card h3 { margin:0 0 2px; font-size:18px; }
   .card small { color:var(--mute); display:block; }
-  .card a { display:inline-block; margin-top:8px; color:var(--acc); font-weight:600; text-decoration:none; }
+  .card .links { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; }
+  .card a { color:var(--acc); font-weight:600; text-decoration:none; }
+  .big { border:3px solid var(--acc); padding:18px; }
+  .big h3 { font-size:24px; }
+  .big button { margin-top:12px; background:var(--ink); color:#fff; border:0; border-radius:12px; padding:10px 16px; font-size:16px; cursor:pointer; }
   #msg { color:var(--mute); margin:12px 0; }
-  #dice { display:none; width:100%; margin-bottom:14px; background:var(--ink); color:#fff; border:0; padding:12px; border-radius:12px; font-size:16px; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -33,7 +33,7 @@
   <h1>Wo hängen wir ab?</h1>
   <p class="sub">Food Spots in deiner Nähe. Für dich und deine Crew.</p>
 
-  <div class="chips" id="chips"></div>
+  <button id="rand">🎲 Zufälliger Foodspot</button>
 
   <div class="row">
     <select id="radius">
@@ -42,11 +42,16 @@
       <option value="2000">2 km</option>
       <option value="5000">5 km</option>
     </select>
-    <button class="main" id="go">Spots finden</button>
+    <select id="sort">
+      <option value="dist" selected>Nächste zuerst</option>
+      <option value="rating">Beste Bewertung</option>
+    </select>
   </div>
 
-  <button id="dice">🎲 Entscheidet für uns</button>
   <div id="msg"></div>
+  <div id="pick"></div>
+
+  <div class="chips" id="chips"></div>
   <div id="list"></div>
 </main>
 
@@ -59,83 +64,103 @@ const KATEGORIEN = [
   { id: "ice_cream_shop", label: "🍦 Eis" },
   { id: "park", label: "🌳 Draußen" },
 ];
-let aktiv = "restaurant";
-let spots = [];
-
 const $ = (id) => document.getElementById(id);
+let me = null;
+let zufallsSpots = [];
+let aktuell = null;
 
-KATEGORIEN.forEach((k) => {
-  const b = document.createElement("button");
-  b.className = "chip" + (k.id === aktiv ? " on" : "");
-  b.textContent = k.label;
-  b.onclick = () => {
-    aktiv = k.id;
-    document.querySelectorAll(".chip").forEach((c) => c.classList.remove("on"));
-    b.classList.add("on");
-  };
-  $("chips").appendChild(b);
-});
-
-function meter(a, b) { // Luftlinie in Metern
+function meter(a, b) {
   const R = 6371000, rad = (x) => (x * Math.PI) / 180;
   const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+function distText(m) { return m < 1000 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1) + " km"; }
+function routeUrl(s) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&destination_place_id=${encodeURIComponent(s.id)}`;
+}
 
-function zeige(pick) {
-  $("list").innerHTML = "";
-  spots.forEach((s) => {
-    const d = document.createElement("div");
-    d.className = "card" + (pick && pick.id === s.id ? " pick" : "");
-    const dist = s.dist < 1000 ? Math.round(s.dist / 10) * 10 + " m" : (s.dist / 1000).toFixed(1) + " km";
-    d.innerHTML = `<h3></h3><small></small><small></small><a target="_blank" rel="noopener">Auf Google Maps öffnen →</a>`;
-    d.querySelector("h3").textContent = s.name || "Unbekannt";
-    const sm = d.querySelectorAll("small");
-    sm[0].textContent = (s.kind ? s.kind + " · " : "") + dist;
-    sm[1].textContent = s.address || "";
-    d.querySelector("a").href = s.url || "#";
-    $("list").appendChild(d);
+function karte(s, gross) {
+  const d = document.createElement("div");
+  d.className = "card" + (gross ? " big" : "");
+  d.innerHTML = `<h3></h3><small class="a"></small><small class="b"></small><div class="links"><a class="m" target="_blank" rel="noopener">Google Maps</a><a class="r" target="_blank" rel="noopener">Route starten →</a></div>`;
+  d.querySelector("h3").textContent = s.name || "Unbekannt";
+  const stern = s.rating ? `⭐ ${s.rating.toFixed(1)} (${s.ratingCount}) · ` : "";
+  d.querySelector(".a").textContent = stern + (s.kind ? s.kind + " · " : "") + distText(s.dist);
+  d.querySelector(".b").textContent = s.address || "";
+  d.querySelector(".m").href = s.url || "#";
+  d.querySelector(".r").href = routeUrl(s);
+  return d;
+}
+
+function standort() {
+  return new Promise((ok, fehler) => {
+    if (me) return ok(me);
+    navigator.geolocation.getCurrentPosition(
+      (p) => { me = { lat: p.coords.latitude, lng: p.coords.longitude }; ok(me); },
+      () => fehler(new Error("Standort nicht erlaubt. Bitte im Browser freigeben.")),
+      { timeout: 10000 }
+    );
   });
 }
 
-$("go").onclick = () => {
-  $("msg").textContent = "Standort wird ermittelt…";
-  $("go").disabled = true;
-  navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      const me = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      $("msg").textContent = "Suche läuft…";
-      try {
-        const q = new URLSearchParams({ lat: me.lat, lng: me.lng, type: aktiv, radius: $("radius").value });
-        const r = await fetch("/api/spots?" + q);
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.error || "Fehler");
-        spots = data.places
-          .filter((p) => p.lat != null)
-          .map((p) => ({ ...p, dist: meter(me, p) }))
-          .sort((a, b) => a.dist - b.dist);
-        $("msg").textContent = spots.length ? "" : "Nichts gefunden. Versuch einen größeren Radius.";
-        $("dice").style.display = spots.length > 1 ? "block" : "none";
-        zeige();
-      } catch (e) {
-        $("msg").textContent = e.message;
-      }
-      $("go").disabled = false;
-    },
-    () => {
-      $("msg").textContent = "Standort nicht erlaubt. Bitte im Browser freigeben.";
-      $("go").disabled = false;
-    },
-    { enableHighAccuracy: false, timeout: 10000 }
-  );
-};
+async function suche(type) {
+  const pos = await standort();
+  const q = new URLSearchParams({ lat: pos.lat, lng: pos.lng, type, radius: $("radius").value });
+  const r = await fetch("/api/spots?" + q);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "Fehler");
+  return data.places.filter((p) => p.lat != null).map((p) => ({ ...p, dist: meter(pos, p) }));
+}
 
-$("dice").onclick = () => {
-  const pick = spots[Math.floor(Math.random() * spots.length)];
-  zeige(pick);
-  document.querySelector(".pick").scrollIntoView({ behavior: "smooth", block: "center" });
+function zeigePick(s) {
+  aktuell = s;
+  $("pick").innerHTML = "";
+  const k = karte(s, true);
+  const b = document.createElement("button");
+  b.textContent = "🎲 Nochmal würfeln";
+  b.onclick = wuerfeln;
+  k.appendChild(b);
+  $("pick").appendChild(k);
+  $("pick").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function wuerfeln() {
+  const frei = zufallsSpots.filter((s) => !aktuell || s.id !== aktuell.id);
+  const liste = frei.length ? frei : zufallsSpots;
+  zeigePick(liste[Math.floor(Math.random() * liste.length)]);
+}
+
+$("rand").onclick = async () => {
+  $("msg").textContent = "Suche läuft…";
+  $("rand").disabled = true;
+  try {
+    zufallsSpots = await suche("random");
+    aktuell = null;
+    if (!zufallsSpots.length) { $("msg").textContent = "Nichts gefunden. Versuch einen größeren Radius."; }
+    else { $("msg").textContent = ""; wuerfeln(); }
+  } catch (e) { $("msg").textContent = e.message; }
+  $("rand").disabled = false;
 };
+$("radius").onchange = () => { zufallsSpots = []; me = me; };
+
+KATEGORIEN.forEach((k) => {
+  const b = document.createElement("button");
+  b.className = "chip";
+  b.textContent = k.label;
+  b.onclick = async () => {
+    $("msg").textContent = "Suche läuft…";
+    $("list").innerHTML = "";
+    try {
+      const spots = await suche(k.id);
+      if ($("sort").value === "rating") spots.sort((a, c) => (c.rating || 0) - (a.rating || 0) || a.dist - c.dist);
+      else spots.sort((a, c) => a.dist - c.dist);
+      $("msg").textContent = spots.length ? "" : "Nichts gefunden. Versuch einen größeren Radius.";
+      spots.forEach((s) => $("list").appendChild(karte(s, false)));
+    } catch (e) { $("msg").textContent = e.message; }
+  };
+  $("chips").appendChild(b);
+});
 </script>
 </body>
 </html>
