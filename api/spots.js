@@ -8,13 +8,25 @@ const TYPEN = {
   bar: ["bar"],
   fast_food_restaurant: ["fast_food_restaurant"],
   ice_cream_shop: ["ice_cream_shop"],
-  park: ["park"],
   random: ["restaurant", "cafe", "fast_food_restaurant", "bar", "ice_cream_shop"],
 };
 
 // Mit Bewertungen = "Enterprise"-Stufe -> nur 1.000 freie Anfragen pro Monat.
 // Ohne Bewertungen = "Pro"-Stufe -> 5.000 frei. Umschalten in Vercel: MIT_BEWERTUNGEN=false
 const MIT_BEWERTUNGEN = process.env.MIT_BEWERTUNGEN !== "false";
+
+// Nur echte Essens-Orte: Die Hauptart des Ortes (z. B. "italian_restaurant", "cafe")
+// muss ein Essens-Wort enthalten. So fliegen Wellness, Hotels, Fitness usw. raus.
+const ESSEN_WOERTER = new Set([
+  "restaurant", "cafe", "coffee", "bar", "pub", "bakery", "sandwich", "cream", "meal",
+  "tea", "dessert", "donut", "bagel", "deli", "juice", "candy", "chocolate", "gelato",
+  "snack", "brewery", "winery", "food", "diner", "bistro", "brasserie", "grill",
+  "buffet", "pizza", "burger", "steak", "sushi", "ramen", "kebab",
+]);
+function nurEssen(p) {
+  if (!p.primaryType) return false;
+  return p.primaryType.toLowerCase().split("_").some((w) => ESSEN_WOERTER.has(w));
+}
 
 const FIELD_MASK = [
   "places.id",
@@ -24,7 +36,9 @@ const FIELD_MASK = [
   "places.primaryTypeDisplayName",
   "places.googleMapsUri",
   "places.photos",
-  ...(MIT_BEWERTUNGEN ? ["places.rating", "places.userRatingCount"] : []),
+  "places.primaryType",
+  // Bewertungen und Öffnungszeiten gehören zur "Enterprise"-Stufe (1.000 frei im Monat)
+  ...(MIT_BEWERTUNGEN ? ["places.rating", "places.userRatingCount", "places.regularOpeningHours"] : []),
 ].join(",");
 
 // Schutz 1: Cache (gleiche Gegend + Kategorie = keine neue Google-Anfrage)
@@ -39,7 +53,7 @@ module.exports = async function handler(req, res) {
   const lat = Number(req.query.lat);
   const lng = Number(req.query.lng);
   const type = String(req.query.type || "random");
-  const radius = Math.min(Math.max(Number(req.query.radius) || 1000, 200), 5000);
+  const radius = Math.min(Math.max(Number(req.query.radius) || 1000, 200), 50000);
 
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
     return res.status(400).json({ error: "Ungültiger Standort." });
@@ -94,7 +108,7 @@ module.exports = async function handler(req, res) {
     }
 
     const data = await r.json();
-    const places = (data.places || []).map((p) => ({
+    const places = (data.places || []).filter(nurEssen).map((p) => ({
       id: p.id,
       name: p.displayName && p.displayName.text,
       address: p.formattedAddress,
@@ -107,6 +121,9 @@ module.exports = async function handler(req, res) {
         p.photos && p.photos[0] && p.photos[0].authorAttributions && p.photos[0].authorAttributions[0]
           ? p.photos[0].authorAttributions[0].displayName
           : null,
+      hours: p.regularOpeningHours
+        ? { openNow: p.regularOpeningHours.openNow, week: p.regularOpeningHours.weekdayDescriptions || [] }
+        : null,
       rating: p.rating || null,
       ratingCount: p.userRatingCount || 0,
     }));
