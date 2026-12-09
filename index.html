@@ -2,142 +2,172 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Spotfinder</title>
 <style>
   :root {
-    --bg:#0b0f14; --panel:#121821; --panel2:#171f2b; --line:#222c3a;
-    --ink:#e6edf3; --mute:#7d8a99; --acc:#3ddc97; --accInk:#06251a; --warn:#f5b84a; --bad:#ff7b7b;
+    --bg:#eef1f7; --card:rgba(255,255,255,.58); --ink:#1d1d1f; --mute:#5f6368; --line:rgba(60,60,67,.14); --fill:rgba(120,120,128,.14);
+    --blue:#007aff; --blueTint:rgba(0,122,255,.12);
+    --greenText:#248a3d; --greenTint:rgba(52,199,89,.16);
+    --redText:#d70015; --redTint:rgba(255,59,48,.14);
+    --orange:#ff9500;
+    --shadow:0 6px 24px rgba(31,45,80,.08); --edge:inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 0 .5px rgba(255,255,255,.55);
   }
-  * { box-sizing:border-box; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#07090d; --card:rgba(44,44,48,.55); --ink:#f5f5f7; --mute:#a1a1a6; --line:rgba(255,255,255,.12); --fill:rgba(255,255,255,.1);
+      --blue:#0a84ff; --blueTint:rgba(10,132,255,.2);
+      --greenText:#30d158; --greenTint:rgba(48,209,88,.2);
+      --redText:#ff453a; --redTint:rgba(255,69,58,.2);
+      --orange:#ff9f0a; --shadow:0 6px 24px rgba(0,0,0,.35); --edge:inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 .5px rgba(255,255,255,.08);
+    }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; background:var(--bg); color:var(--ink);
-    font-family: -apple-system, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
-  .wrap { max-width:1000px; margin:0 auto; padding:16px 16px 64px; }
+    font-family:-apple-system,"SF Pro Text","SF Pro Display",system-ui,"Helvetica Neue",sans-serif;
+    -webkit-font-smoothing:antialiased; letter-spacing:-.011em; }
+  body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background:
+      radial-gradient(520px 380px at 10% 6%, rgba(0,122,255,.20), transparent 70%),
+      radial-gradient(520px 380px at 95% 24%, rgba(175,82,222,.14), transparent 70%),
+      radial-gradient(560px 420px at 28% 94%, rgba(52,199,89,.14), transparent 70%); }
+  .wrap { max-width:820px; margin:0 auto; padding:max(20px, env(safe-area-inset-top)) 16px 140px; }
 
-  header { display:flex; align-items:center; justify-content:space-between; padding:6px 0 18px; border-bottom:1px solid var(--line); margin-bottom:16px; }
-  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.2px; font-size:18px; }
-  .logo { width:26px; height:26px; border-radius:7px; background:var(--acc); display:grid; place-items:center; color:var(--accInk); font-size:14px; font-weight:800; }
-  .status { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--mute); }
-  .dot { width:8px; height:8px; border-radius:50%; background:var(--mute); }
-  .dot.on { background:var(--acc); box-shadow:0 0 0 4px #3ddc9722; }
-  .dot.busy { background:var(--warn); box-shadow:0 0 0 4px #f5b84a22; }
+  /* Titel */
+  header { padding:18px 4px 14px; }
+  h1 { margin:0; font-size:34px; line-height:1.1; font-weight:700; letter-spacing:-.03em; }
+  .sub { display:flex; align-items:center; gap:7px; margin-top:6px; font-size:15px; color:var(--mute); }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--mute); transition:background .2s; }
+  .dot.on { background:#34c759; }
+  .dot.busy { background:var(--orange); }
 
-  .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; }
-  .label { font-size:11px; text-transform:uppercase; letter-spacing:1.2px; color:var(--mute); }
+  /* Buttons */
+  button { font-family:inherit; }
+  button:active, .btn:active, .chip:active { opacity:.6; }
+  .bar { position:fixed; left:0; right:0; bottom:0; z-index:10; padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top, var(--bg) 35%, transparent); pointer-events:none; }
+  .barin { max-width:820px; margin:0 auto; pointer-events:auto; }
+  #pick { scroll-margin-top:12px; }
+  #rand { width:100%; box-shadow:0 8px 24px rgba(0,122,255,.35); background:var(--blue); color:#fff; border:0; border-radius:14px; padding:16px; font-size:17px; font-weight:600; letter-spacing:-.014em; cursor:pointer; transition:opacity .15s; }
+  #rand:disabled { opacity:.5; }
 
-  .controls { display:grid; grid-template-columns:1fr; gap:12px; padding:14px; margin-bottom:12px; }
-  @media (min-width:720px){ .controls { grid-template-columns:auto 1fr auto auto; align-items:end; } }
-  #rand { background:var(--acc); color:var(--accInk); border:0; border-radius:10px; padding:14px 20px; font-size:16px; font-weight:700; cursor:pointer; }
-  #rand:disabled { opacity:.55; }
-  .field { display:flex; flex-direction:column; gap:6px; }
-  select { appearance:none; -webkit-appearance:none; background:var(--panel2); color:var(--ink); border:1px solid var(--line);
-    border-radius:10px; padding:12px 14px; font-size:15px; min-width:0;
-    background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);
-    background-position:calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size:5px 5px; background-repeat:no-repeat; }
-  .fields { display:grid; grid-template-columns:1fr 1fr; gap:12px; grid-column:1/-1; }
-  @media (min-width:720px){ .fields { display:contents; } }
+  /* Gruppen wie in den iOS-Einstellungen */
+  .group { background:var(--card); border-radius:22px; box-shadow:var(--shadow), var(--edge); overflow:hidden; -webkit-backdrop-filter:blur(20px) saturate(160%); backdrop-filter:blur(20px) saturate(160%); }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:6px 16px; }
+  .row + .row { border-top:.5px solid var(--line); }
+  .row .name { font-size:17px; }
+  .sec { font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--mute); margin:26px 16px 8px; }
+  .gap { height:14px; }
 
-  /* Scroll-Wheel im iOS-Stil */
-  .wheel { position:relative; height:132px; border-radius:12px; background:var(--panel2); border:1px solid var(--line); overflow:hidden; min-width:130px; }
-  .wheel::after { content:""; position:absolute; left:6px; right:6px; top:44px; height:44px; border-radius:9px;
-    background:#ffffff0f; border:1px solid #2c384a; pointer-events:none; }
-  .wheel .scroller { height:100%; overflow-y:scroll; scroll-snap-type:y mandatory; -webkit-overflow-scrolling:touch;
-    scrollbar-width:none; padding:44px 0; overscroll-behavior:contain;
-    -webkit-mask-image:linear-gradient(transparent, #000 30%, #000 70%, transparent);
-    mask-image:linear-gradient(transparent, #000 30%, #000 70%, transparent); }
-  .wheel .scroller::-webkit-scrollbar { display:none; }
-  .wheel .item { height:44px; display:flex; align-items:center; justify-content:center; scroll-snap-align:center;
-    font-size:17px; color:var(--mute); font-variant-numeric:tabular-nums; cursor:pointer; user-select:none; -webkit-user-select:none; }
-  .wheel .item.sel { color:var(--ink); font-weight:650; }
-  @media (min-width:720px){ #rand { align-self:center; } }
+  /* Entfernungs-Regler */
+  .row.col { flex-direction:column; align-items:stretch; gap:6px; padding:14px 16px 12px; }
+  .rowtop { display:flex; justify-content:space-between; align-items:baseline; }
+  .val { color:var(--mute); font-size:17px; font-variant-numeric:tabular-nums; }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:28px; background:transparent; margin:0; }
+  input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:2px;
+    background:linear-gradient(to right, var(--blue) var(--p,20%), var(--fill) var(--p,20%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:26px; margin-top:-11px; border-radius:50%;
+    background:#fff; box-shadow:0 2px 8px rgba(0,0,0,.25), 0 0 0 .5px rgba(0,0,0,.08); }
+  input[type=range]::-moz-range-track { height:4px; border-radius:2px; background:var(--fill); }
+  input[type=range]::-moz-range-progress { height:4px; border-radius:2px; background:var(--blue); }
+  input[type=range]::-moz-range-thumb { width:26px; height:26px; border:0; border-radius:50%; background:#fff; box-shadow:0 2px 8px rgba(0,0,0,.25); }
 
-  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:12px; }
-  .tile { padding:14px; }
-  .tile .v { font-size:26px; font-weight:700; margin-top:6px; font-variant-numeric:tabular-nums; }
-  .tile .v small { font-size:13px; color:var(--mute); font-weight:500; margin-left:3px; }
+  /* Segmented Control */
+  .seg { display:flex; background:var(--fill); border-radius:10px; padding:2px; width:100%; margin:10px 0; }
+  .seg button { flex:1; border:0; background:transparent; color:var(--ink); padding:7px 10px; font-size:14px; font-weight:500; border-radius:8px; cursor:pointer; }
+  .seg button.on { background:rgba(255,255,255,.9); box-shadow:0 1px 4px rgba(0,0,0,.12); font-weight:600; }
+  @media (prefers-color-scheme: dark){ .seg button.on { background:#636366; } }
 
-  #msg { color:var(--mute); font-size:14px; min-height:20px; margin:4px 2px 12px; }
-  #msg.err { color:var(--bad); }
+  /* Kennzahlen */
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); }
+  .stat { padding:14px 16px; }
+  .stat + .stat { border-left:.5px solid var(--line); }
+  .stat .k { font-size:12px; color:var(--mute); }
+  .stat .v { font-size:28px; font-weight:600; letter-spacing:-.03em; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .stat .v small { font-size:14px; color:var(--orange); margin-left:2px; font-weight:600; }
 
-  .sectionhead { display:flex; align-items:center; justify-content:space-between; margin:20px 2px 10px; }
-  .chips { display:flex; flex-wrap:wrap; gap:8px; }
-  .chip { background:var(--panel); color:var(--ink); border:1px solid var(--line); padding:9px 14px; border-radius:9px; font-size:14px; cursor:pointer; }
-  .chip.on { border-color:var(--acc); color:var(--acc); }
+  #msg { color:var(--mute); font-size:15px; margin:14px 6px 0; }
+  #msg:empty { display:none; }
+  #msg.err { color:var(--redText); }
 
-  .grid { display:grid; grid-template-columns:1fr; gap:10px; }
+  /* Kategorien */
+  .chips { display:flex; gap:8px; overflow-x:auto; padding:0 16px 4px; margin:0 -16px; scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip { flex:none; border:0; background:var(--card); color:var(--ink); padding:9px 16px; border-radius:999px; font-size:15px; font-weight:500; cursor:pointer; box-shadow:var(--shadow), var(--edge); -webkit-backdrop-filter:blur(20px) saturate(160%); backdrop-filter:blur(20px) saturate(160%); }
+  .chip.on { background:var(--blue); color:#fff; }
+
+  /* Karten */
+  .grid { display:grid; grid-template-columns:1fr; gap:12px; }
   @media (min-width:720px){ .grid { grid-template-columns:1fr 1fr; } }
+  .card { background:var(--card); border-radius:24px; padding:18px; box-shadow:var(--shadow), var(--edge); cursor:pointer; -webkit-backdrop-filter:blur(20px) saturate(160%); backdrop-filter:blur(20px) saturate(160%); }
+  .card h3 { margin:0; font-size:20px; font-weight:600; letter-spacing:-.022em; line-height:1.2; }
+  .metaline { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:8px; font-size:15px; color:var(--mute); }
+  .metaline .star { color:var(--orange); }
+  .pill { font-size:13px; font-weight:600; padding:3px 9px; border-radius:999px; }
+  .pill.open { background:var(--greenTint); color:var(--greenText); }
+  .pill.closed { background:var(--redTint); color:var(--redText); }
+  .addr { color:var(--mute); font-size:14px; margin-top:6px; }
+  .heute { font-size:14px; margin-top:4px; }
+  .actions { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+  .btn { font-size:15px; font-weight:600; padding:9px 16px; border-radius:999px; border:0; text-decoration:none; cursor:pointer; background:var(--blueTint); color:var(--blue); }
+  .btn.primary { background:var(--blue); color:#fff; }
+  .hint { color:var(--mute); font-size:13px; margin-top:10px; }
+  .details { display:none; margin-top:12px; }
+  .week { background:var(--fill); border-radius:12px; padding:2px 14px; margin-bottom:10px; }
+  .week div { display:flex; justify-content:space-between; gap:12px; padding:8px 0; font-size:14px; color:var(--mute); }
+  .week div + div { border-top:.5px solid var(--line); }
+  .week .today { color:var(--ink); font-weight:600; }
+  .foto img { width:100%; border-radius:14px; display:block; }
+  .foto small { color:var(--mute); font-size:12px; display:block; margin-top:6px; }
 
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 16px; cursor:pointer; }
-  .card:hover { border-color:#34415a; }
-  .card h3 { margin:0 0 6px; font-size:17px; font-weight:650; }
-  .meta { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
-  .pill { font-size:12px; padding:3px 9px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); color:var(--mute); font-variant-numeric:tabular-nums; }
-  .pill.rate { color:var(--warn); border-color:#4a3b1c; background:#2a2312; }
-  .pill.dist { color:var(--acc); border-color:#1d4a39; background:#0f2a21; }
-  .pill.open { color:var(--acc); border-color:#1d4a39; background:#0f2a21; }
-  .pill.closed { color:var(--bad); border-color:#4a2222; background:#2a1414; }
-  .addr { color:var(--mute); font-size:13px; }
-  .heute { color:var(--ink); font-size:13px; margin-top:4px; }
-  .actions { display:flex; gap:8px; margin-top:12px; }
-  .btn { font-size:13px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--ink); text-decoration:none; cursor:pointer; }
-  .btn.primary { background:var(--acc); color:var(--accInk); border-color:var(--acc); font-weight:650; }
-  .hint { color:var(--mute); font-size:12px; margin-top:8px; }
-  .details { margin-top:10px; display:none; }
-  .week { font-size:13px; color:var(--mute); line-height:1.7; margin-bottom:10px; }
-  .week .today { color:var(--ink); font-weight:650; }
-  .foto img { width:100%; border-radius:10px; display:block; }
-  .foto small { color:var(--mute); font-size:12px; display:block; margin-top:4px; }
-
-  .big { border-color:var(--acc); background:linear-gradient(180deg,#0f2a21 0,var(--panel) 80px); }
-  .big h3 { font-size:22px; }
-  #pick { margin-bottom:6px; }
-  .tag { font-size:11px; text-transform:uppercase; letter-spacing:1.2px; color:var(--acc); margin-bottom:8px; }
+  .big { padding:22px; }
+  .big h3 { font-size:28px; letter-spacing:-.03em; }
+  .tag { font-size:13px; font-weight:600; color:var(--blue); margin-bottom:6px; }
+  #pick { margin-top:18px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><div class="logo">S</div>Spotfinder</div>
-    <div class="status"><span class="dot" id="dot"></span><span id="stat">Bereit</span></div>
+    <h1>Spotfinder</h1>
+    <div class="sub"><span class="dot" id="dot"></span><span id="stat">Bereit</span></div>
   </header>
 
-  <section class="panel controls">
-    <button id="rand">Zufälliger Spot</button>
-    <div class="fields">
-      <div class="field">
-        <span class="label">Entfernung</span>
-        <div class="wheel">
-          <div class="scroller" id="wheel"></div>
-        </div>
-        <input type="hidden" id="radius" value="1000">
-      </div>
-      <div class="field">
-        <span class="label">Sortierung</span>
-        <select id="sort">
-          <option value="dist" selected>Nächste zuerst</option>
-          <option value="rating">Beste Bewertung</option>
-        </select>
-      </div>
-    </div>
-  </section>
+  <div class="sec" style="margin-top:6px">Kategorie</div>
+  <div class="chips" id="chips"></div>
 
-  <section class="tiles">
-    <div class="panel tile"><div class="label">Spots</div><div class="v" id="t1">–</div></div>
-    <div class="panel tile"><div class="label">Beste Bewertung</div><div class="v" id="t3">–</div></div>
-    <div class="panel tile"><div class="label">Ø Bewertung</div><div class="v" id="t4">–</div></div>
+  <div class="sec">Einstellungen</div>
+  <section class="group">
+    <div class="row col">
+      <div class="rowtop"><span class="name">Entfernung</span><span class="val" id="radVal">1 km</span></div>
+      <input type="range" id="slider" min="0" max="10" step="1" value="2" aria-label="Entfernung">
+      <input type="hidden" id="radius" value="1000">
+    </div>
+    <div class="row">
+      <div class="seg" id="seg">
+        <button data-v="dist" class="on">Nächste zuerst</button>
+        <button data-v="rating">Beste Bewertung</button>
+      </div>
+      <input type="hidden" id="sort" value="dist">
+    </div>
   </section>
 
   <div id="msg"></div>
   <div id="pick"></div>
 
-  <div class="sectionhead">
-    <span class="label">Nach Kategorie suchen</span>
-  </div>
-  <div class="chips" id="chips"></div>
-  <div class="sectionhead"><span class="label" id="listlabel"></span></div>
+  <div class="sec">Übersicht</div>
+  <section class="group stats">
+    <div class="stat"><div class="k">Spots</div><div class="v" id="t1">–</div></div>
+    <div class="stat"><div class="k">Beste Bewertung</div><div class="v" id="t3">–</div></div>
+    <div class="stat"><div class="k">Ø Bewertung</div><div class="v" id="t4">–</div></div>
+  </section>
+
+  <div class="sec" id="listlabel" style="margin-top:22px"></div>
   <div class="grid" id="list"></div>
 </div>
+
+<div class="bar"><div class="barin"><button id="rand">Zufälliger Spot</button></div></div>
 
 <script>
 const KATEGORIEN = [
@@ -149,30 +179,33 @@ const KATEGORIEN = [
 ];
 const $ = (id) => document.getElementById(id);
 
-// Entfernungs-Wheel (Google erlaubt bis 50 km)
+// Entfernung (Google erlaubt bis 50 km)
 const DISTANZEN = [250, 500, 1000, 2000, 3000, 5000, 10000, 15000, 20000, 30000, 50000];
-const ZEILE = 44;
-(function baueWheel() {
-  const w = $("wheel");
-  let aktivIdx = DISTANZEN.indexOf(1000);
-  DISTANZEN.forEach((m, i) => {
-    const el = document.createElement("div");
-    el.className = "item";
-    el.textContent = m < 1000 ? m + " m" : m / 1000 + " km";
-    el.onclick = () => w.scrollTo({ top: i * ZEILE, behavior: "smooth" });
-    w.appendChild(el);
-  });
-  function markiere() {
-    const i = Math.max(0, Math.min(DISTANZEN.length - 1, Math.round(w.scrollTop / ZEILE)));
-    if (i === aktivIdx && w.querySelector(".sel")) return;
-    aktivIdx = i;
-    w.querySelectorAll(".item").forEach((el, j) => el.classList.toggle("sel", j === i));
-    $("radius").value = DISTANZEN[i];
-    if (navigator.vibrate) navigator.vibrate(5);
+var letzterRadius = null;
+(function baueSlider() {
+  const sl = $("slider");
+  function update() {
+    const i = Number(sl.value);
+    const m = DISTANZEN[i];
+    $("radius").value = m;
+    $("radVal").textContent = m < 1000 ? m + " m" : m / 1000 + " km";
+    sl.style.setProperty("--p", (i / (DISTANZEN.length - 1)) * 100 + "%");
   }
-  w.addEventListener("scroll", markiere, { passive: true });
-  setTimeout(() => { w.scrollTop = aktivIdx * ZEILE; markiere(); }, 50);
+  sl.addEventListener("input", () => {
+    update();
+    if (letzterRadius !== null && $("radius").value !== letzterRadius) $("rand").textContent = "Zufälliger Spot";
+  });
+  update();
 })();
+
+// Segmented Control für die Sortierung
+document.querySelectorAll("#seg button").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll("#seg button").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    $("sort").value = b.dataset.v;
+  };
+});
 
 let me = null;
 let zufallsSpots = [];
@@ -211,14 +244,24 @@ function kacheln(spots) {
 function karte(s, gross) {
   const d = document.createElement("div");
   d.className = "card" + (gross ? " big" : "");
-  d.innerHTML = `${gross ? '<div class="tag">Dein Vorschlag</div>' : ""}<h3></h3><div class="meta"></div><div class="addr"></div><div class="heute"></div><div class="hint"></div><div class="actions"><a class="btn primary r" target="_blank" rel="noopener">Route starten</a><a class="btn m" target="_blank" rel="noopener">Google Maps</a></div><div class="details"><div class="week"></div><div class="foto"></div></div>`;
+  d.innerHTML = `${gross ? '<div class="tag">Dein Vorschlag</div>' : ""}<h3></h3><div class="metaline"></div><div class="addr"></div><div class="heute"></div><div class="hint"></div><div class="actions"><a class="btn primary r" target="_blank" rel="noopener">Route</a><a class="btn m" target="_blank" rel="noopener">Google Maps</a></div><div class="details"><div class="week"></div><div class="foto"></div></div>`;
   d.querySelector("h3").textContent = s.name || "Unbekannt";
-  const meta = d.querySelector(".meta");
-  const pill = (txt, cls) => { const p = document.createElement("span"); p.className = "pill " + (cls || ""); p.textContent = txt; meta.appendChild(p); };
-  pill(distText(s.dist), "dist");
-  if (s.hours && typeof s.hours.openNow === "boolean") pill(s.hours.openNow ? "Geöffnet" : "Geschlossen", s.hours.openNow ? "open" : "closed");
-  if (s.rating) pill(`★ ${s.rating.toFixed(1)} (${s.ratingCount})`, "rate");
-  if (s.kind) pill(s.kind);
+
+  const meta = d.querySelector(".metaline");
+  if (s.hours && typeof s.hours.openNow === "boolean") {
+    const p = document.createElement("span");
+    p.className = "pill " + (s.hours.openNow ? "open" : "closed");
+    p.textContent = s.hours.openNow ? "Geöffnet" : "Geschlossen";
+    meta.appendChild(p);
+  }
+  const teile = [];
+  if (s.rating) teile.push(`<span><span class="star">★</span> ${s.rating.toFixed(1)} (${s.ratingCount})</span>`);
+  teile.push(`<span>${distText(s.dist)}</span>`);
+  const rest = document.createElement("span");
+  rest.innerHTML = teile.join(" · ");
+  meta.appendChild(rest);
+  if (s.kind) { const k = document.createElement("span"); k.textContent = "· " + s.kind; meta.appendChild(k); }
+
   d.querySelector(".addr").textContent = s.address || "";
   d.querySelector(".m").href = s.url || "#";
   d.querySelector(".r").href = routeUrl(s);
@@ -228,7 +271,8 @@ function karte(s, gross) {
 
   const hint = d.querySelector(".hint"), details = d.querySelector(".details");
   const week = d.querySelector(".week"), fotoBox = d.querySelector(".foto");
-  hint.textContent = (hatWoche || s.photo) ? "Antippen für Details" : "";
+  hint.textContent = (hatWoche || s.photo) ? "Tippen für Details" : "";
+  if (!hatWoche) week.style.display = "none";
 
   let gebaut = false, offen = false;
   d.addEventListener("click", (e) => {
@@ -236,13 +280,17 @@ function karte(s, gross) {
     if (!hatWoche && !s.photo) return;
     offen = !offen;
     details.style.display = offen ? "block" : "none";
-    hint.textContent = offen ? "" : "Antippen für Details";
+    hint.style.display = offen ? "none" : "block";
     if (gebaut) return;
     gebaut = true;
     if (hatWoche) {
       s.hours.week.forEach((zeile, i) => {
         const z = document.createElement("div");
-        z.textContent = zeile;
+        const idx = zeile.indexOf(": ");
+        const tag = document.createElement("span"), zeit = document.createElement("span");
+        tag.textContent = idx > 0 ? zeile.slice(0, idx) : zeile;
+        zeit.textContent = idx > 0 ? zeile.slice(idx + 2) : "";
+        z.appendChild(tag); z.appendChild(zeit);
         if (i === heuteIndex()) z.className = "today";
         week.appendChild(z);
       });
@@ -285,29 +333,27 @@ function zeigePick(s) {
   aktuell = s;
   $("pick").innerHTML = "";
   const k = karte(s, true);
-  const b = document.createElement("button");
-  b.className = "btn";
-  b.textContent = "Nochmal würfeln";
-  b.onclick = wuerfeln;
-  k.querySelector(".actions").appendChild(b);
   $("pick").appendChild(k);
   $("pick").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function wuerfeln() {
+  if (!zufallsSpots.length) return;
   const frei = zufallsSpots.filter((s) => !aktuell || s.id !== aktuell.id);
   const liste = frei.length ? frei : zufallsSpots;
   zeigePick(liste[Math.floor(Math.random() * liste.length)]);
 }
 
 $("rand").onclick = async () => {
-  meldung(""); status("Suche läuft", "busy");
+  // Gleiche Entfernung und schon Ergebnisse da: nur neu würfeln, keine neue Google-Anfrage
+  if (zufallsSpots.length && letzterRadius === $("radius").value) { wuerfeln(); return; }
+  meldung(""); status("Suche läuft …", "busy");
   $("rand").disabled = true;
   try {
     zufallsSpots = await suche("random");
     aktuell = null;
     kacheln(zufallsSpots);
-    if (!zufallsSpots.length) { meldung("Nichts gefunden. Versuch einen größeren Radius."); }
-    else { wuerfeln(); }
+    if (!zufallsSpots.length) { meldung("Nichts gefunden. Versuch eine größere Entfernung."); }
+    else { wuerfeln(); letzterRadius = $("radius").value; $("rand").textContent = "Nochmal würfeln"; }
     status("Aktuell", "on");
   } catch (e) { meldung(e.message, true); status("Fehler"); }
   $("rand").disabled = false;
@@ -320,7 +366,7 @@ KATEGORIEN.forEach((k) => {
   b.onclick = async () => {
     document.querySelectorAll(".chip").forEach((c) => c.classList.remove("on"));
     b.classList.add("on");
-    meldung(""); status("Suche läuft", "busy");
+    meldung(""); status("Suche läuft …", "busy");
     $("list").innerHTML = "";
     try {
       const spots = await suche(k.id);
@@ -328,7 +374,7 @@ KATEGORIEN.forEach((k) => {
       else spots.sort((a, c) => a.dist - c.dist);
       kacheln(spots);
       $("listlabel").textContent = spots.length ? `${k.label} · ${spots.length} Ergebnisse` : "";
-      if (!spots.length) meldung("Nichts gefunden. Versuch einen größeren Radius.");
+      if (!spots.length) meldung("Nichts gefunden. Versuch eine größere Entfernung.");
       spots.forEach((s) => $("list").appendChild(karte(s, false)));
       status("Aktuell", "on");
     } catch (e) { meldung(e.message, true); status("Fehler"); }
