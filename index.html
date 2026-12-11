@@ -389,10 +389,16 @@ async function anreichern(spots) {
   const holen = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const osmUrl = "/api/osm?" + new URLSearchParams({ lat: me.lat, lng: me.lng, radius: Math.min(Number($("radius").value), 10000) });
   const resUrl = "/api/learning-research?ids=" + encodeURIComponent(spots.slice(0, 20).map((s) => s.id).join(","));
-  const [osm, res] = await Promise.all([holen(osmUrl), holen(resUrl)]);
+  const holenOsm = fetch(osmUrl).then(async (r) => {
+    try {
+      const j = await r.json();
+      return r.ok ? j : { fehler: j.detail || j.error || "Status " + r.status };
+    } catch (e) { return { fehler: "Status " + r.status }; }
+  }).catch(() => ({ fehler: "keine Verbindung" }));
+  const [osm, res] = await Promise.all([holenOsm, holen(resUrl)]);
   if (osm && osm.places) spots.forEach((s) => { s.osm = osmMatch(s, osm.places); });
   if (res && res.items) spots.forEach((s) => { if (res.items[s.id]) s.research = res.items[s.id]; });
-  if (!osm || !osm.places) return "WLAN und Steckdosen: OpenStreetMap hat nicht geantwortet.";
+  if (!osm || !osm.places) return "WLAN und Steckdosen: OpenStreetMap hat nicht geantwortet (" + ((osm && osm.fehler) || "unbekannt") + ").";
   const zugeordnet = spots.filter((s) => s.osm && (s.osm.wifi || s.osm.outlets)).length;
   return `OpenStreetMap: ${osm.places.length} Orte mit Angaben in der Nähe, bei ${zugeordnet} deiner Treffer gefunden.`;
 }

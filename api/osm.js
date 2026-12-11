@@ -2,6 +2,12 @@
 // Holt WLAN- und Steckdosen-Angaben aus OpenStreetMap (Overpass API). Kostenlos, kein Schlüssel.
 // Die Daten sind lückenhaft: fehlt eine Angabe, heißt das NICHT, dass es kein WLAN gibt.
 
+// Öffentliche Overpass-Server (der zweite springt ein, falls der erste blockiert oder überlastet ist)
+const SERVER = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+];
+
 const cache = new Map();
 const CACHE_MS = 24 * 60 * 60 * 1000; // 24 Stunden: schont den öffentlichen Overpass-Server
 
@@ -46,19 +52,31 @@ module.exports = async function handler(req, res) {
   );out center tags 400;`;
 
   try {
-    const r = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "User-Agent": "Spotfinder-Schulprojekt/1.0",
-      },
-      body: "data=" + encodeURIComponent(query),
-    });
-    if (!r.ok) {
-      console.error("Overpass Fehler", r.status);
-      return res.status(502).json({ error: "OpenStreetMap gerade nicht erreichbar." });
+    // Erst der Haupt-Server, bei Fehler ein zweiter. Gründe landen in "detail" zur Fehlersuche.
+    let data = null;
+    const gruende = [];
+    for (const url of SERVER) {
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "Spotfinder-Schulprojekt/1.0",
+          },
+          body: "data=" + encodeURIComponent(query),
+          signal: AbortSignal.timeout(11000),
+        });
+        if (!r.ok) { gruende.push(new URL(url).hostname + ": Status " + r.status); continue; }
+        data = await r.json();
+        break;
+      } catch (e) {
+        gruende.push(new URL(url).hostname + ": " + (e && e.name === "TimeoutError" ? "zu langsam" : "keine Verbindung"));
+      }
     }
-    const data = await r.json();
+    if (!data) {
+      console.error("Overpass Fehler", gruende.join("; "));
+      return res.status(502).json({ error: "OpenStreetMap gerade nicht erreichbar.", detail: gruende.join("; ") });
+    }
 
     const places = (data.elements || [])
       .map((el) => {
