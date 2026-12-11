@@ -47,9 +47,9 @@ module.exports = async function handler(req, res) {
   const query = `[out:json][timeout:20];(
     nwr${around}["amenity"~"${art}"]["internet_access"];
     nwr${around}["amenity"~"${art}"]["power_supply"];
-    nwr${around}["amenity"~"${art}"]["~"^"socket:"~"."];
+    nwr${around}["amenity"~"${art}"][~"^socket:"~"."];
     nwr${around}["amenity"="library"]["name"];
-  );out center tags 400;`;
+  );out tags center 400;`;
 
   try {
     // Erst der Haupt-Server, bei Fehler ein zweiter. Gründe landen in "detail" zur Fehlersuche.
