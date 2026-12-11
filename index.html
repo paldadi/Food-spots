@@ -127,6 +127,12 @@
   .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); padding:var(--s5); display:flex; flex-direction:column; gap:var(--s2); cursor:pointer; transition:border-color .15s; }
   .card:hover { border-color:var(--line-strong); }
   .card.nodetail { cursor:default; }
+  .rechts { display:flex; align-items:center; gap:var(--s2); }
+  .fav { display:inline-grid; place-items:center; width:40px; height:40px; margin:-8px -8px -8px 0; border:0; border-radius:var(--r); background:transparent; color:var(--mute); cursor:pointer; }
+  .fav:hover { background:var(--tint); color:var(--brand); }
+  .fav .i { width:20px; height:20px; transition:none; }
+  .fav[aria-pressed="true"] { color:var(--brand); }
+  .fav[aria-pressed="true"] .i { fill:currentColor; }
   .card-top { display:flex; justify-content:space-between; align-items:center; gap:var(--s3); }
   .kind { display:inline-flex; align-items:center; gap:var(--s2); font-size:13px; font-weight:500; color:var(--mute); }
   .kind .i { color:var(--brand); }
@@ -226,6 +232,7 @@
 <symbol id="i-sandwich" viewBox="0 0 24 24"><path d="m2.37 11.223 8.372-6.777a2 2 0 0 1 2.516 0l8.371 6.777" /> <path d="M21 15a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-5.25" /> <path d="M3 15a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h9" /> <path d="m6.67 15 6.13 4.6a2 2 0 0 0 2.8-.4l3.15-4.2" /> <rect width="20" height="4" x="2" y="11" rx="1" /></symbol>
 <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01" /> <path d="M2 8.82a15 15 0 0 1 20 0" /> <path d="M5 12.859a10 10 0 0 1 14 0" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /></symbol>
 <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5" /> <path d="M15 8V2" /> <path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z" /> <path d="M9 8V2" /></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></symbol>
 <symbol id="i-lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /> <path d="M9 18h6" /> <path d="M10 22h4" /></symbol>
 </svg>
 
@@ -335,6 +342,67 @@ var letzterRadius = null;
   });
   update();
 })();
+
+// Favoriten (localStorage). Gespeichert wird ein Schnappschuss, damit sie auch ohne neue Suche da sind.
+// Öffnungszeiten werden bewusst nicht gespeichert, weil "geöffnet" sonst veraltet wäre.
+const FAV_KEY = "spotfinder.favoriten";
+const FAV_FELDER = ["id", "name", "address", "lat", "lng", "kind", "url", "photo", "photoBy", "type", "rating", "ratingCount"];
+let favSpeicher = {}; // Ersatz, falls localStorage nicht verfügbar ist (z. B. privater Modus)
+function favLesen() {
+  try {
+    const roh = localStorage.getItem(FAV_KEY);
+    const l = roh ? JSON.parse(roh) : [];
+    return Array.isArray(l) ? l.filter((f) => f && f.id) : [];
+  } catch (e) { return Object.values(favSpeicher); }
+}
+function favSchreiben(liste) {
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(liste)); }
+  catch (e) { favSpeicher = {}; liste.forEach((f) => { favSpeicher[f.id] = f; }); }
+}
+const istFav = (id) => favLesen().some((f) => f.id === id);
+function favSchnappschuss(s) {
+  const f = {};
+  FAV_FELDER.forEach((k) => { if (s[k] !== undefined) f[k] = s[k]; });
+  return f;
+}
+function zeigeHerz(btn, name) {
+  const an = istFav(btn.dataset.id);
+  btn.setAttribute("aria-pressed", String(an));
+  btn.setAttribute("aria-label", (an ? "Aus Favoriten entfernen: " : "Zu Favoriten hinzufügen: ") + (name || "Ort"));
+  btn.title = an ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen";
+}
+function favUmschalten(s) {
+  let liste = favLesen();
+  if (liste.some((f) => f.id === s.id)) liste = liste.filter((f) => f.id !== s.id);
+  else liste.unshift({ ...favSchnappschuss(s), gespeichert: Date.now() });
+  favSchreiben(liste);
+  document.querySelectorAll(".fav").forEach((b) => { if (b.dataset.id === s.id) zeigeHerz(b, s.name); });
+  // In der Favoriten-Ansicht verschwindet der Ort sofort aus der Liste
+  if (geladen && geladen.kat.id === "favoriten") favAnzeigen();
+}
+// Frische Daten aus einer Suche (z. B. neue Bewertung) in gespeicherte Favoriten übernehmen
+function favAktualisieren(spots) {
+  const liste = favLesen();
+  if (!liste.length) return;
+  let geaendert = false;
+  spots.forEach((s) => {
+    const i = liste.findIndex((f) => f.id === s.id);
+    if (i < 0) return;
+    const neu = { ...favSchnappschuss(s), gespeichert: liste[i].gespeichert };
+    if (JSON.stringify(neu) !== JSON.stringify(liste[i])) { liste[i] = neu; geaendert = true; }
+  });
+  if (geaendert) favSchreiben(liste);
+}
+// Favoriten als Liste zeigen, ohne API-Anfrage. Entfernung nur, wenn der Standort schon bekannt ist.
+function favAnzeigen() {
+  const spots = favLesen().map((f) => ({ ...f, dist: me ? meter(me, f) : undefined }));
+  geladen = { spots, kat: { id: "favoriten", label: "Favoriten" } };
+  kacheln(spots);
+  zeigeListe();
+  meldung(spots.length ? "" : "Noch keine Favoriten. Tippe bei einem Spot auf das Herz, um ihn zu speichern.");
+  gestartet = true;
+  zeigeLeer();
+}
 
 // Sortierung
 var geladen = null; // { spots, kat } der zuletzt geladenen Kategorie-Suche
@@ -569,7 +637,7 @@ function karte(s, gross) {
   const d = document.createElement("article");
   d.className = "card" + (gross ? " big" : "");
   d.innerHTML = `${gross ? '<p class="eyebrow">Dein Vorschlag</p>' : ""}
-    <div class="card-top"><span class="kind"></span><span class="status" hidden></span></div>
+    <div class="card-top"><span class="kind"></span><span class="rechts"><span class="status" hidden></span><button type="button" class="fav" aria-pressed="false">${ICO("heart")}</button></span></div>
     <h3></h3><p class="addr"></p><div class="facts"></div><p class="heute" hidden></p><div class="tags"></div><div class="lern"></div>
     <div class="foot">
       <a class="btn primary r" target="_blank" rel="noopener">${ICO("navigation", "s")}Route</a>
@@ -578,6 +646,12 @@ function karte(s, gross) {
     </div>
     <div class="details" hidden><div class="week"></div><div class="foto"></div></div>`;
   d.querySelector("h3").textContent = s.name || "Unbekannt";
+
+  // Favorit
+  const herz = d.querySelector(".fav");
+  herz.dataset.id = s.id;
+  zeigeHerz(herz, s.name);
+  herz.addEventListener("click", () => favUmschalten(s));
 
   // Art des Ortes
   const kind = d.querySelector(".kind");
@@ -597,7 +671,7 @@ function karte(s, gross) {
   // Bewertung, Entfernung, Restöffnungszeit
   const facts = d.querySelector(".facts");
   if (s.rating) facts.insertAdjacentHTML("beforeend", `<span>${ICO("star", "s star")}<b>${zahl(s.rating)}</b><span class="mute">(${Number(s.ratingCount).toLocaleString("de-DE")})</span></span>`);
-  facts.insertAdjacentHTML("beforeend", `<span>${ICO("map-pin", "s")}${distText(s.dist)}</span>`);
+  if (Number.isFinite(s.dist)) facts.insertAdjacentHTML("beforeend", `<span>${ICO("map-pin", "s")}${distText(s.dist)}</span>`);
   if (li.rest === Infinity) facts.insertAdjacentHTML("beforeend", `<span>${ICO("clock", "s")}durchgehend offen</span>`);
   else if (li.rest !== null && li.rest < 1440) {
     facts.insertAdjacentHTML("beforeend", `<span>${ICO("clock", "s")}noch ${li.rest >= 60 ? Math.floor(li.rest / 60) + " Std." : li.rest + " Min."} offen</span>`);
@@ -695,7 +769,9 @@ async function suche(type) {
   const r = await fetch("/api/spots?" + q);
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || "Fehler");
-  return data.places.filter((p) => p.lat != null).map((p) => ({ ...p, dist: meter(pos, p) }));
+  const ergebnis = data.places.filter((p) => p.lat != null).map((p) => ({ ...p, dist: meter(pos, p) }));
+  favAktualisieren(ergebnis);
+  return ergebnis;
 }
 
 function zeigePick(s) {
@@ -760,6 +836,25 @@ KATEGORIEN.forEach((k) => {
   };
   $("chips").appendChild(b);
 });
+
+// Filter "Favoriten": zeigt nur gespeicherte Orte, ohne neue Suche
+(function () {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.setAttribute("aria-pressed", "false");
+  b.innerHTML = ICO("heart", "s");
+  b.appendChild(document.createTextNode("Favoriten"));
+  b.onclick = () => {
+    document.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
+    b.setAttribute("aria-pressed", "true");
+    suchZaehler++; // laufende Suche verwerfen
+    $("list").innerHTML = "";
+    status("Gespeichert", "on");
+    favAnzeigen();
+  };
+  $("chips").appendChild(b);
+})();
 </script>
 </body>
 </html>
