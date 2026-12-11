@@ -9,6 +9,7 @@ const TYPEN = {
   fast_food_restaurant: ["fast_food_restaurant"],
   ice_cream_shop: ["ice_cream_shop"],
   random: ["restaurant", "cafe", "fast_food_restaurant", "bar", "ice_cream_shop"],
+  lernen: ["library", "cafe"],
 };
 
 // Mit Bewertungen = "Enterprise"-Stufe -> nur 1.000 freie Anfragen pro Monat.
@@ -48,6 +49,12 @@ const CACHE_MS = 60 * 60 * 1000; // 1 Stunde
 // Schutz 2: eigenes Tageslimit (zusätzlich zum Limit in der Google Cloud Console)
 const MAX_PRO_TAG = Number(process.env.MAX_REQUESTS_PER_DAY || 30);
 let zaehler = { tag: "", n: 0 };
+
+// Für die Kategorie "Lernen" sind auch Bibliotheken erlaubt
+function nurLernen(p) {
+  const art = (p.primaryType || "").toLowerCase().split("_");
+  return art.includes("library") || nurEssen(p);
+}
 
 module.exports = async function handler(req, res) {
   const lat = Number(req.query.lat);
@@ -108,7 +115,7 @@ module.exports = async function handler(req, res) {
     }
 
     const data = await r.json();
-    const places = (data.places || []).filter(nurEssen).map((p) => ({
+    const places = (data.places || []).filter(type === "lernen" ? nurLernen : nurEssen).map((p) => ({
       id: p.id,
       name: p.displayName && p.displayName.text,
       address: p.formattedAddress,
@@ -121,8 +128,13 @@ module.exports = async function handler(req, res) {
         p.photos && p.photos[0] && p.photos[0].authorAttributions && p.photos[0].authorAttributions[0]
           ? p.photos[0].authorAttributions[0].displayName
           : null,
+      type: p.primaryType || null,
       hours: p.regularOpeningHours
-        ? { openNow: p.regularOpeningHours.openNow, week: p.regularOpeningHours.weekdayDescriptions || [] }
+        ? {
+            openNow: p.regularOpeningHours.openNow,
+            week: p.regularOpeningHours.weekdayDescriptions || [],
+            periods: p.regularOpeningHours.periods || [],
+          }
         : null,
       rating: p.rating || null,
       ratingCount: p.userRatingCount || 0,
