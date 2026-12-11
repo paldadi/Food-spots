@@ -1,6 +1,7 @@
 {
   "functions": {
-    "api/learning-research.js": { "maxDuration": 30 }
+    "api/learning-research.js": { "maxDuration": 30 },
+    "api/osm.js": { "maxDuration": 25 }
   },
   "crons": [
     { "path": "/api/ping", "schedule": "0 7 * * *" }

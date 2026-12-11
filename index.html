@@ -392,6 +392,9 @@ async function anreichern(spots) {
   const [osm, res] = await Promise.all([holen(osmUrl), holen(resUrl)]);
   if (osm && osm.places) spots.forEach((s) => { s.osm = osmMatch(s, osm.places); });
   if (res && res.items) spots.forEach((s) => { if (res.items[s.id]) s.research = res.items[s.id]; });
+  if (!osm || !osm.places) return "WLAN und Steckdosen: OpenStreetMap hat nicht geantwortet.";
+  const zugeordnet = spots.filter((s) => s.osm && (s.osm.wifi || s.osm.outlets)).length;
+  return `OpenStreetMap: ${osm.places.length} Orte mit Angaben in der Nähe, bei ${zugeordnet} deiner Treffer gefunden.`;
 }
 
 function karte(s, gross) {
@@ -540,7 +543,7 @@ KATEGORIEN.forEach((k) => {
     $("list").innerHTML = "";
     try {
       const spots = await suche(k.id);
-      if (k.id === "lernen") await anreichern(spots);
+      const info = k.id === "lernen" ? await anreichern(spots) : "";
       if (k.id === "lernen") spots.sort((a, c) => lernWert(c) - lernWert(a) || a.dist - c.dist);
       else if ($("sort").value === "rating") spots.sort((a, c) => (c.rating || 0) - (a.rating || 0) || a.dist - c.dist);
       else spots.sort((a, c) => a.dist - c.dist);
@@ -548,6 +551,7 @@ KATEGORIEN.forEach((k) => {
       $("listlabel").textContent = spots.length ? `${k.label} · ${spots.length} Ergebnisse` + (k.id === "lernen" ? " · beste Lern-Tipps zuerst" : "") : "";
       if (!spots.length) meldung("Nichts gefunden. Versuch eine größere Entfernung.");
       spots.forEach((s) => $("list").appendChild(karte(s, false)));
+      if (info) meldung(info);
       status("Aktuell", "on");
     } catch (e) { meldung(e.message, true); status("Fehler"); }
   };
