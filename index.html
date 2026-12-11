@@ -107,6 +107,20 @@
   .pill { font-size:13px; font-weight:600; padding:3px 9px; border-radius:999px; }
   .pill.open { background:var(--greenTint); color:var(--greenText); }
   .pill.closed { background:var(--redTint); color:var(--redText); }
+  .pill.tip { background:var(--blueTint); color:var(--blue); }
+  .lern { margin-top:10px; }
+  .lern:empty { display:none; }
+  .lbox { background:var(--fill); border-radius:14px; padding:12px 14px; }
+  .scorehead { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .scorehead b { font-size:28px; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+  .scorehead span { color:var(--mute); font-size:13px; }
+  .lsum { font-size:14px; margin:6px 0 8px; }
+  .crit { display:flex; justify-content:space-between; font-size:13px; padding:4px 0; color:var(--mute); }
+  .crit + .crit { border-top:.5px solid var(--line); }
+  .dots { letter-spacing:2px; color:var(--blue); }
+  .srcs { margin-top:8px; font-size:12px; color:var(--mute); }
+  .srcs a { color:var(--blue); margin-right:10px; text-decoration:none; }
+  .lernfehler { color:var(--redText); font-size:13px; margin-top:6px; }
   .addr { color:var(--mute); font-size:14px; margin-top:6px; }
   .heute { font-size:14px; margin-top:4px; }
   .actions { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
@@ -176,6 +190,7 @@ const KATEGORIEN = [
   { id: "bar", label: "Bar" },
   { id: "fast_food_restaurant", label: "Fast Food" },
   { id: "ice_cream_shop", label: "Eis" },
+  { id: "lernen", label: "Lernen" },
 ];
 const $ = (id) => document.getElementById(id);
 
@@ -241,10 +256,148 @@ function kacheln(spots) {
   } else { $("t3").textContent = $("t4").textContent = "–"; }
 }
 
+// Wie viele Minuten ist der Ort noch geöffnet? (null = unbekannt, Infinity = rund um die Uhr)
+function minutenBisSchluss(periods) {
+  if (!periods || !periods.length) return null;
+  const n = new Date();
+  const jetzt = n.getDay() * 1440 + n.getHours() * 60 + n.getMinutes();
+  const W = 7 * 1440;
+  for (const p of periods) {
+    if (!p.open) continue;
+    if (!p.close) return Infinity;
+    const o = p.open.day * 1440 + (p.open.hour || 0) * 60 + (p.open.minute || 0);
+    let c = p.close.day * 1440 + (p.close.hour || 0) * 60 + (p.close.minute || 0);
+    if (c <= o) c += W;
+    for (const t of [jetzt, jetzt + W]) if (t >= o && t < c) return c - t;
+  }
+  return null;
+}
+
+// Lern-Score: Schätzung aus Art, Bewertung und Öffnungszeiten (kein Fakt über Ruhe oder WLAN)
+function lernInfo(s) {
+  if (s._lern) return s._lern;
+  let score = 0, rest = null;
+  const art = (s.type || "").toLowerCase();
+  if (art.includes("library")) score += 3;
+  else if (art.includes("cafe") || art.includes("coffee")) score += 1;
+  if (s.rating >= 4.3) score += 1;
+  if (s.ratingCount >= 100) score += 1;
+  const h = s.hours;
+  if (h && h.openNow === true) {
+    rest = minutenBisSchluss(h.periods);
+    if (rest !== null) { if (rest >= 120) score += 1; if (rest >= 240) score += 1; }
+  }
+  if (s.osm && s.osm.wifi) score += 1;
+  if (s.osm && s.osm.outlets) score += 1;
+  if (h && h.openNow === false) score = 0;
+  s._lern = { score, tipp: score >= 4, rest };
+  return s._lern;
+}
+
+// Gesamtwert für die Sortierung: KI-Recherche gilt mehr als die Schätzung
+function lernWert(s) {
+  if (s.research && s.research.score != null) return s.research.score;
+  return Math.round((lernInfo(s).score / 8) * 100);
+}
+
+const KRITERIEN = [["quiet", "Ruhe"], ["ambience", "Ambiente"], ["seating", "Sitzplätze"], ["wifi", "WLAN"], ["outlets", "Steckdosen"]];
+const VERTRAUEN = { high: "hohes Vertrauen", medium: "mittleres Vertrauen", low: "niedriges Vertrauen" };
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function zeigeResearch(box, r) {
+  box.innerHTML = "";
+  const b = el("div", "lbox");
+  if (r.score == null) {
+    b.appendChild(el("div", "lsum", r.summary || "Zu wenige Quellen für eine Bewertung."));
+    box.appendChild(b);
+    return;
+  }
+  const kopf = el("div", "scorehead");
+  kopf.appendChild(el("b", "", r.score + "/100"));
+  kopf.appendChild(el("span", "", "Lern-Score · " + (VERTRAUEN[r.confidence] || "")));
+  b.appendChild(kopf);
+  if (r.summary) b.appendChild(el("div", "lsum", r.summary));
+  KRITERIEN.forEach(([k, name]) => {
+    const v = r.criteria && r.criteria[k];
+    const z = el("div", "crit");
+    z.appendChild(el("span", "", name));
+    z.appendChild(typeof v === "number" ? el("span", "dots", "●".repeat(v) + "○".repeat(5 - v)) : el("span", "", "keine Angabe"));
+    b.appendChild(z);
+  });
+  if (r.sources && r.sources.length) {
+    const q = el("div", "srcs", "Quellen: ");
+    r.sources.forEach((src) => {
+      if (!/^https?:\/\//.test(src.url)) return;
+      const a = el("a", "", new URL(src.url).hostname.replace(/^www\./, ""));
+      a.href = src.url; a.target = "_blank"; a.rel = "noopener";
+      q.appendChild(a);
+    });
+    b.appendChild(q);
+  }
+  box.appendChild(b);
+}
+
+function baueLernBereich(box, s) {
+  if (s.research) { zeigeResearch(box, s.research); return; }
+  const art = (s.type || "").toLowerCase();
+  if (!(art.includes("cafe") || art.includes("coffee") || art.includes("library"))) return;
+  const btn = el("button", "btn", "Lernqualität prüfen");
+  const fehler = el("div", "lernfehler");
+  btn.onclick = async (e) => {
+    e.stopPropagation();
+    btn.disabled = true; btn.textContent = "Recherche läuft …"; fehler.textContent = "";
+    try {
+      const q = new URLSearchParams({ id: s.id, name: s.name || "", address: s.address || "" });
+      const r = await fetch("/api/learning-research?" + q);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Fehler");
+      s.research = data;
+      zeigeResearch(box, data);
+    } catch (err) {
+      btn.disabled = false; btn.textContent = "Nochmal versuchen";
+      fehler.textContent = err.message;
+    }
+  };
+  box.appendChild(btn);
+  box.appendChild(fehler);
+}
+
+// WLAN und Steckdosen aus OpenStreetMap dem passenden Google-Ort zuordnen (Name oder sehr nah)
+const normName = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+function osmMatch(s, liste) {
+  let best = null, bestWert = Infinity;
+  const n = normName(s.name);
+  for (const o of liste) {
+    const d = meter(s, o);
+    if (d > 120) continue;
+    const on = normName(o.name);
+    const gleich = n && on && (n.includes(on) || on.includes(n));
+    if (!(gleich || d <= 30)) continue;
+    const wert = gleich ? d : d + 200;
+    if (wert < bestWert) { bestWert = wert; best = o; }
+  }
+  return best;
+}
+
+async function anreichern(spots) {
+  const holen = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const osmUrl = "/api/osm?" + new URLSearchParams({ lat: me.lat, lng: me.lng, radius: Math.min(Number($("radius").value), 10000) });
+  const resUrl = "/api/learning-research?ids=" + encodeURIComponent(spots.slice(0, 20).map((s) => s.id).join(","));
+  const [osm, res] = await Promise.all([holen(osmUrl), holen(resUrl)]);
+  if (osm && osm.places) spots.forEach((s) => { s.osm = osmMatch(s, osm.places); });
+  if (res && res.items) spots.forEach((s) => { if (res.items[s.id]) s.research = res.items[s.id]; });
+}
+
 function karte(s, gross) {
   const d = document.createElement("div");
   d.className = "card" + (gross ? " big" : "");
-  d.innerHTML = `${gross ? '<div class="tag">Dein Vorschlag</div>' : ""}<h3></h3><div class="metaline"></div><div class="addr"></div><div class="heute"></div><div class="hint"></div><div class="actions"><a class="btn primary r" target="_blank" rel="noopener">Route</a><a class="btn m" target="_blank" rel="noopener">Google Maps</a></div><div class="details"><div class="week"></div><div class="foto"></div></div>`;
+  d.innerHTML = `${gross ? '<div class="tag">Dein Vorschlag</div>' : ""}<h3></h3><div class="metaline"></div><div class="addr"></div><div class="heute"></div><div class="lern"></div><div class="hint"></div><div class="actions"><a class="btn primary r" target="_blank" rel="noopener">Route</a><a class="btn m" target="_blank" rel="noopener">Google Maps</a></div><div class="details"><div class="week"></div><div class="foto"></div></div>`;
   d.querySelector("h3").textContent = s.name || "Unbekannt";
 
   const meta = d.querySelector(".metaline");
@@ -254,9 +407,24 @@ function karte(s, gross) {
     p.textContent = s.hours.openNow ? "Geöffnet" : "Geschlossen";
     meta.appendChild(p);
   }
+  const li = lernInfo(s);
+  if (li.tipp) {
+    const t = document.createElement("span");
+    t.className = "pill tip";
+    t.textContent = "Lern-Tipp";
+    meta.appendChild(t);
+  }
+  if (s.osm) {
+    if (s.osm.wifi) { const w = document.createElement("span"); w.className = "pill tip"; w.textContent = "WLAN"; w.title = "Laut OpenStreetMap"; meta.appendChild(w); }
+    if (s.osm.outlets) { const w = document.createElement("span"); w.className = "pill tip"; w.textContent = "Steckdosen"; w.title = "Laut OpenStreetMap"; meta.appendChild(w); }
+  }
   const teile = [];
   if (s.rating) teile.push(`<span><span class="star">★</span> ${s.rating.toFixed(1)} (${s.ratingCount})</span>`);
   teile.push(`<span>${distText(s.dist)}</span>`);
+  if (li.rest === Infinity) teile.push("<span>durchgehend offen</span>");
+  else if (li.rest !== null && li.rest < 1440) {
+    teile.push(`<span>noch ${li.rest >= 60 ? Math.floor(li.rest / 60) + " Std." : li.rest + " Min."} offen</span>`);
+  }
   const rest = document.createElement("span");
   rest.innerHTML = teile.join(" · ");
   meta.appendChild(rest);
@@ -265,6 +433,8 @@ function karte(s, gross) {
   d.querySelector(".addr").textContent = s.address || "";
   d.querySelector(".m").href = s.url || "#";
   d.querySelector(".r").href = routeUrl(s);
+
+  baueLernBereich(d.querySelector(".lern"), s);
 
   const hatWoche = s.hours && s.hours.week && s.hours.week.length === 7;
   if (hatWoche) d.querySelector(".heute").textContent = s.hours.week[heuteIndex()];
@@ -370,10 +540,12 @@ KATEGORIEN.forEach((k) => {
     $("list").innerHTML = "";
     try {
       const spots = await suche(k.id);
-      if ($("sort").value === "rating") spots.sort((a, c) => (c.rating || 0) - (a.rating || 0) || a.dist - c.dist);
+      if (k.id === "lernen") await anreichern(spots);
+      if (k.id === "lernen") spots.sort((a, c) => lernWert(c) - lernWert(a) || a.dist - c.dist);
+      else if ($("sort").value === "rating") spots.sort((a, c) => (c.rating || 0) - (a.rating || 0) || a.dist - c.dist);
       else spots.sort((a, c) => a.dist - c.dist);
       kacheln(spots);
-      $("listlabel").textContent = spots.length ? `${k.label} · ${spots.length} Ergebnisse` : "";
+      $("listlabel").textContent = spots.length ? `${k.label} · ${spots.length} Ergebnisse` + (k.id === "lernen" ? " · beste Lern-Tipps zuerst" : "") : "";
       if (!spots.length) meldung("Nichts gefunden. Versuch eine größere Entfernung.");
       spots.forEach((s) => $("list").appendChild(karte(s, false)));
       status("Aktuell", "on");
