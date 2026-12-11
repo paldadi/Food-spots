@@ -337,11 +337,32 @@ var letzterRadius = null;
 })();
 
 // Sortierung
+var geladen = null; // { spots, kat } der zuletzt geladenen Kategorie-Suche
+var suchZaehler = 0;
+function sortiere(spots, katId, modus) {
+  const liste = spots.slice();
+  const dist = (a, c) => (a.dist || 0) - (c.dist || 0);
+  if (katId === "lernen") liste.sort((a, c) => lernWert(c) - lernWert(a) || dist(a, c));
+  else if (modus === "rating") liste.sort((a, c) => (c.rating || 0) - (a.rating || 0) || (c.ratingCount || 0) - (a.ratingCount || 0) || dist(a, c));
+  else liste.sort(dist);
+  return liste;
+}
+function zeigeListe() {
+  if (!geladen) return;
+  const { spots, kat } = geladen;
+  const sortiert = sortiere(spots, kat.id, $("sort").value);
+  $("listlabel").textContent = sortiert.length ? `${kat.label} · ${sortiert.length} Ergebnisse` + (kat.id === "lernen" ? " · beste Lern-Tipps zuerst" : "") : "";
+  const frag = document.createDocumentFragment();
+  sortiert.forEach((s) => frag.appendChild(karte(s, false)));
+  $("list").replaceChildren(frag);
+}
 document.querySelectorAll("#seg button").forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll("#seg button").forEach((x) => x.setAttribute("aria-pressed", "false"));
     b.setAttribute("aria-pressed", "true");
     $("sort").value = b.dataset.v;
+    // Bereits geladene Ergebnisse sofort neu sortieren, ohne neue API-Anfrage
+    if (geladen) zeigeListe();
   };
 });
 
@@ -720,19 +741,22 @@ KATEGORIEN.forEach((k) => {
     b.setAttribute("aria-pressed", "true");
     meldung(""); status("Suche läuft …", "busy");
     $("list").innerHTML = "";
+    geladen = null;
+    const meineSuche = ++suchZaehler;
     try {
       const spots = await suche(k.id);
       const info = k.id === "lernen" ? await anreichern(spots) : "";
-      if (k.id === "lernen") spots.sort((a, c) => lernWert(c) - lernWert(a) || a.dist - c.dist);
-      else if ($("sort").value === "rating") spots.sort((a, c) => (c.rating || 0) - (a.rating || 0) || a.dist - c.dist);
-      else spots.sort((a, c) => a.dist - c.dist);
+      if (meineSuche !== suchZaehler) return; // eine neuere Suche läuft, diese Antwort verwerfen
+      geladen = { spots, kat: k };
       kacheln(spots);
-      $("listlabel").textContent = spots.length ? `${k.label} · ${spots.length} Ergebnisse` + (k.id === "lernen" ? " · beste Lern-Tipps zuerst" : "") : "";
       if (!spots.length) meldung("Nichts gefunden. Versuch eine größere Entfernung.");
-      spots.forEach((s) => $("list").appendChild(karte(s, false)));
+      zeigeListe();
       if (info) meldung(info);
       status("Aktuell", "on");
-    } catch (e) { meldung(e.message, true); status("Fehler"); }
+    } catch (e) {
+      if (meineSuche !== suchZaehler) return;
+      meldung(e.message, true); status("Fehler");
+    }
   };
   $("chips").appendChild(b);
 });
