@@ -5,6 +5,7 @@
 // Öffentliche Overpass-Server (der zweite springt ein, falls der erste blockiert oder überlastet ist)
 const SERVER = [
   "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
 ];
 
@@ -27,7 +28,7 @@ module.exports = async function handler(req, res) {
   // Standort grob runden (~1 km) und den Suchradius dafür etwas vergrößern -> Cache trifft oft
   const rLat = Number(lat.toFixed(2));
   const rLng = Number(lng.toFixed(2));
-  const R = Math.min(Math.round((radius + 1500) / 500) * 500, 12000);
+  const R = Math.min(Math.round((radius + 1500) / 500) * 500, 6000);
   const key = `${rLat}|${rLng}|${R}`;
 
   const hit = cache.get(key);
@@ -42,14 +43,13 @@ module.exports = async function handler(req, res) {
   }
   zaehler.n++;
 
-  const art = "^(cafe|library|restaurant|fast_food|bar|pub|coworking_space)$";
+  // Nur einfache, schnelle Filter (genaue Art + Name). Welche Orte WLAN/Steckdosen haben,
+  // sortieren wir danach selbst aus. Teure Regex-Suchen über alle Schlüssel vermeiden wir.
+  const arten = ["cafe", "library", "coworking_space", "restaurant", "fast_food", "bar", "pub"];
   const around = `(around:${R},${rLat},${rLng})`;
-  const query = `[out:json][timeout:20];(
-    nwr${around}["amenity"~"${art}"]["internet_access"];
-    nwr${around}["amenity"~"${art}"]["power_supply"];
-    nwr${around}["amenity"~"${art}"][~"^socket:"~"."];
-    nwr${around}["amenity"="library"]["name"];
-  );out tags center 400;`;
+  const query = `[out:json][timeout:15];(
+    ${arten.map((a) => `nwr${around}["amenity"="${a}"]["name"];`).join("\n    ")}
+  );out tags center 1500;`;
 
   try {
     // Erst der Haupt-Server, bei Fehler ein zweiter. Gründe landen in "detail" zur Fehlersuche.
@@ -64,7 +64,7 @@ module.exports = async function handler(req, res) {
             "User-Agent": "Spotfinder-Schulprojekt/1.0",
           },
           body: "data=" + encodeURIComponent(query),
-          signal: AbortSignal.timeout(11000),
+          signal: AbortSignal.timeout(7000),
         });
         if (!r.ok) { gruende.push(new URL(url).hostname + ": Status " + r.status); continue; }
         data = await r.json();
@@ -103,7 +103,7 @@ module.exports = async function handler(req, res) {
           outlets,
         };
       })
-      .filter(Boolean);
+      .filter((p) => p && (p.wifi !== null || p.outlets !== null));
 
     cache.set(key, { zeit: Date.now(), places });
     return res.status(200).json({ places, cached: false });
