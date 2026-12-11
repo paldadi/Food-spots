@@ -94,8 +94,17 @@ module.exports = async function handler(req, res) {
         else if (t.power_supply === "no") outlets = false;
         if (Object.keys(t).some((k) => k.startsWith("socket:") && t[k] !== "no")) outlets = true;
 
+        // Weitere Namen (Marke, offizieller Name ...) und Adresse helfen beim Zuordnen zum Google-Ort
+        const alt = [t.alt_name, t.official_name, t.brand, t.short_name, t["name:de"]]
+          .filter(Boolean).flatMap((x) => String(x).split(";")).map((x) => x.trim()).filter((x) => x && x !== t.name);
+
         return {
           name: t.name,
+          amenity: t.amenity || null,
+          street: t["addr:street"] || null,
+          housenumber: t["addr:housenumber"] || null,
+          postcode: t["addr:postcode"] || null,
+          ...(alt.length ? { alt } : {}),
           lat: la,
           lng: lo,
           wifi,

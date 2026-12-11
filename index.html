@@ -509,21 +509,112 @@ function baueLernBereich(box, s) {
   box.appendChild(fehler);
 }
 
-// WLAN und Steckdosen aus OpenStreetMap dem passenden Google-Ort zuordnen (Name oder sehr nah)
-const normName = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
-function osmMatch(s, liste) {
-  let best = null, bestWert = Infinity;
-  const n = normName(s.name);
-  for (const o of liste) {
-    const d = meter(s, o);
-    if (d > 120) continue;
-    const on = normName(o.name);
-    const gleich = n && on && (n.includes(on) || on.includes(n));
-    if (!(gleich || d <= 30)) continue;
-    const wert = gleich ? d : d + 200;
-    if (wert < bestWert) { bestWert = wert; best = o; }
+// WLAN und Steckdosen aus OpenStreetMap dem passenden Google-Ort zuordnen.
+// Bewertet Namen, Entfernung, Ortstyp und Adresse zusammen. Ist die Zuordnung nicht eindeutig,
+// werden lieber gar keine OSM-Daten übernommen.
+const NAME_FUELL = new Set(["cafe", "restaurant", "bar", "pub", "bistro", "ristorante", "gasthaus", "the", "der", "die", "das", "und", "and", "am", "im", "zum", "zur", "von"]);
+function nameTokens(t) {
+  return (t || "").toLowerCase().replace(/\u00df/g, "ss").replace(/&/g, " und ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+}
+function dice(a, b) {
+  const bi = (x) => { const m = new Map(); for (let i = 0; i < x.length - 1; i++) { const g = x.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; };
+  const A = bi(a), B = bi(b);
+  let n = 0;
+  A.forEach((c, g) => { n += Math.min(c, B.get(g) || 0); });
+  return (2 * n) / ((a.length - 1) + (b.length - 1));
+}
+// Namensähnlichkeit 0..1 (0 = keine belastbare Ähnlichkeit). Allgemeine Wörter wie "Café" zählen nicht.
+function nameAehnlich(a, b) {
+  const ta = nameTokens(a), tb = nameTokens(b);
+  if (!ta.length || !tb.length) return 0;
+  if (ta.join("") === tb.join("")) return 1;
+  const ka = ta.filter((x) => !NAME_FUELL.has(x)), kb = tb.filter((x) => !NAME_FUELL.has(x));
+  const sa = ka.join(""), sb = kb.join("");
+  if (!sa || !sb) return 0;
+  if (sa === sb) return 0.95;
+  const [kurz, lang] = ka.length <= kb.length ? [ka, kb] : [kb, ka];
+  if (kurz.join("").length >= 4 && kurz.every((x) => lang.includes(x))) return 0.7;
+  if (sa.length >= 5 && sb.length >= 5) { const d = dice(sa, sb); if (d >= 0.8) return 0.85 * d; }
+  return 0;
+}
+
+// Ortstyp: Google-Typ (primaryType) gegen OSM-"amenity". 1 passt, 0 unbekannt, -1 passt nicht.
+const TYP_GRUPPEN = [
+  [/(^|_)library(_|$)/, ["library"]],
+  [/(^|_)cowork/, ["coworking_space"]],
+  [/(^|_)(fast_food|sandwich|pizza|burger|meal_takeaway|kebab|doner)(_|$)/, ["fast_food", "restaurant", "cafe"]],
+  [/(^|_)(cafe|coffee|tea|bakery|dessert|ice|confectionery)(_|$)/, ["cafe", "restaurant", "fast_food", "ice_cream"]],
+  [/(^|_)(bar|pub|brewery|wine|cocktail|night)(_|$)/, ["bar", "pub", "restaurant", "cafe"]],
+  [/(^|_)(restaurant|food|bistro)(_|$)/, ["restaurant", "cafe", "fast_food", "bar", "pub"]],
+];
+function typPassung(googleTyp, amenity) {
+  if (!googleTyp || !amenity) return 0;
+  const g = TYP_GRUPPEN.find((x) => x[0].test(googleTyp));
+  if (!g) return 0;
+  return g[1].includes(amenity) ? 1 : -1;
+}
+
+// Adresse: Straße und Hausnummer aus "Hauptstr. 12, 50667 Köln" lesen und mit OSM vergleichen
+function normStrasse(t) {
+  return (t || "").toLowerCase().replace(/\u00df/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/strasse/g, "str").replace(/[^a-z0-9]/g, "");
+}
+function hausnr(t) {
+  const m = String(t || "").toLowerCase().replace(/\s+/g, "").match(/^(\d+)([a-z]?)/);
+  return m ? { z: m[1], b: m[2] } : null;
+}
+function adressInfo(text) {
+  const erst = (text || "").split(",")[0].trim();
+  const m = erst.match(/^(.*?)\s+(\d+\s?[a-zA-Z]?)(?:\s?[-\u2013/]\s?\d+[a-zA-Z]?)?$/);
+  const plz = (text || "").match(/\b\d{5}\b/);
+  return { strasse: m ? normStrasse(m[1]) : "", nr: m ? hausnr(m[2]) : null, plz: plz ? plz[0] : "" };
+}
+function adressPunkte(s, o) {
+  const a = adressInfo(s.address);
+  const os = normStrasse(o.street);
+  let p = 0;
+  if (a.strasse && os) {
+    if (a.strasse === os) {
+      p += 15;
+      const on = hausnr(o.housenumber);
+      if (a.nr && on) p += a.nr.z === on.z ? 10 : -25;
+    } else p -= 10;
   }
-  return best;
+  if (a.plz && o.postcode) p += a.plz === String(o.postcode).trim() ? 5 : -10;
+  return p;
+}
+
+// Gesamtwert für einen möglichen Treffer. null = kommt nicht in Frage.
+function osmBewerten(s, o) {
+  const d = meter(s, o);
+  if (d > 150) return null;
+  let sim = nameAehnlich(s.name, o.name);
+  (o.alt || []).forEach((n) => { sim = Math.max(sim, nameAehnlich(s.name, n)); });
+  if (sim < 0.65) return null; // ohne ähnlichen Namen nie zuordnen, auch nicht bei kleiner Entfernung
+  const nah = d <= 10 ? 30 : d <= 25 ? 22 : d <= 50 ? 12 : d <= 100 ? 4 : 0;
+  const typ = typPassung(s.type, o.amenity);
+  const score = 60 * sim + nah + (typ > 0 ? 15 : typ < 0 ? -30 : 7) + adressPunkte(s, o);
+  return score >= 75 ? { o, score } : null;
+}
+const gleicheOsmDaten = (x, y) => x.wifi === y.wifi && x.outlets === y.outlets;
+// Bester OSM-Ort zu einem Google-Ort; bei einem fast gleich guten, anderslautenden Konkurrenten: keiner
+function osmKandidat(s, liste) {
+  const k = liste.map((o) => osmBewerten(s, o)).filter(Boolean).sort((a, c) => c.score - a.score);
+  if (!k.length) return null;
+  const konkurrent = k.find((x, i) => i > 0 && x.o !== k[0].o && !gleicheOsmDaten(x.o, k[0].o));
+  if (konkurrent && k[0].score - konkurrent.score < 10) return null;
+  return k[0];
+}
+function osmZuordnen(spots, liste) {
+  const treffer = [];
+  spots.forEach((s) => { s.osm = null; const k = osmKandidat(s, liste); if (k) treffer.push({ s, o: k.o, score: k.score }); });
+  // Ein OSM-Ort darf nur zu einem Google-Ort gehören
+  const proOsm = new Map();
+  treffer.forEach((t) => { const l = proOsm.get(t.o) || []; l.push(t); proOsm.set(t.o, l); });
+  proOsm.forEach((l) => {
+    l.sort((a, c) => c.score - a.score);
+    if (l.length > 1 && l[0].score - l[1].score < 10) return;
+    l[0].s.osm = l[0].o;
+  });
 }
 
 async function anreichern(spots) {
@@ -537,7 +628,7 @@ async function anreichern(spots) {
     } catch (e) { return { fehler: "Status " + r.status }; }
   }).catch(() => ({ fehler: "keine Verbindung" }));
   const [osm, res] = await Promise.all([holenOsm, holen(resUrl)]);
-  if (osm && osm.places) spots.forEach((s) => { s.osm = osmMatch(s, osm.places); });
+  if (osm && osm.places) osmZuordnen(spots, osm.places);
   if (res && res.items) spots.forEach((s) => { if (res.items[s.id]) s.research = res.items[s.id]; });
   if (!osm || !osm.places) return "WLAN und Steckdosen: OpenStreetMap hat nicht geantwortet (" + ((osm && osm.fehler) || "unbekannt") + ").";
   const zugeordnet = spots.filter((s) => s.osm && (s.osm.wifi || s.osm.outlets)).length;
