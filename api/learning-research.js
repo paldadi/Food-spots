@@ -94,10 +94,11 @@ Regeln:
 - Berücksichtige positive und negative Erfahrungen.
 - summary: höchstens 200 Zeichen, deutsch, in eigenen Worten.
 - sourcesUsed: Nummern der Quellen, die du wirklich verwendet hast.
+- basis: pro Kriterium "stated", wenn eine Quelle es ausdrücklich für genau diesen Ort nennt, oder "inferred", wenn du es nur aus dem Gesamteindruck ableitest. Ohne Wert: null.
 - confidence: "high" (mehrere übereinstimmende Quellen), "medium" (einige brauchbare), "low" (wenig oder unsicher).
 
 Antworte NUR mit JSON in genau dieser Form:
-{"quiet":null,"ambience":null,"seating":null,"wifi":null,"outlets":null,"summary":"","sourcesUsed":[],"confidence":"low"}
+{"quiet":null,"ambience":null,"seating":null,"wifi":null,"outlets":null,"basis":{"quiet":null,"seating":null,"wifi":null,"outlets":null},"summary":"","sourcesUsed":[],"confidence":"low"}
 
 Quellen:
 ${texte}`;
@@ -190,6 +191,11 @@ module.exports = async function handler(req, res) {
         .map((i) => quellen[Number(i) - 1]).filter(Boolean);
       const sources = benutzt.map((q) => ({ title: String(q.title).slice(0, 120), url: q.url }));
       const gefuellt = Object.values(criteria).filter((v) => v !== null).length;
+      // Woher kommt jeder Wert: ausdrücklich genannt oder nur abgeleitet (fehlt die Angabe: abgeleitet)
+      criteria.basis = {};
+      for (const key of ["quiet", "seating", "wifi", "outlets"]) {
+        if (criteria[key] !== null) criteria.basis[key] = k.basis && k.basis[key] === "stated" ? "stated" : "inferred";
+      }
 
       let confidence = ["high", "medium", "low"].includes(k.confidence) ? k.confidence : "low";
       if (sources.length < 3 && confidence === "high") confidence = "medium";

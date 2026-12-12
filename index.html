@@ -177,6 +177,14 @@
   .srcs { margin-top:var(--s2); font-size:12px; color:var(--mute); }
   .srcs a { color:var(--brand); margin-right:var(--s3); }
   .lernfehler { color:var(--bad); font-size:13px; margin-top:var(--s2); }
+  .crit { gap:var(--s2); flex-wrap:wrap; }
+  .crit-r { display:inline-flex; align-items:center; gap:var(--s2); }
+  .badge { font-size:11px; font-weight:700; padding:2px 7px; border-radius:6px; white-space:nowrap; }
+  .badge.fakt { background:var(--tint); color:var(--tint-ink); }
+  .badge.quelle { border:1px solid var(--tint-line); color:var(--tint-ink); }
+  .badge.vermutet { border:1px dashed var(--line-strong); color:var(--mute); font-weight:600; }
+  .pips.vermutet i.on { background:transparent; box-shadow:inset 0 0 0 1.5px var(--brand); opacity:.75; }
+  .legende { margin-top:var(--s2); font-size:12px; color:var(--mute); }
 
   /* Details beim Aufklappen */
   .details { margin-top:var(--s2); display:flex; flex-direction:column; gap:var(--s4); }
@@ -573,34 +581,102 @@ function minutenBisSchluss(periods) {
 }
 
 // Lern-Score: Schätzung aus Art, Bewertung und Öffnungszeiten (kein Fakt über Ruhe oder WLAN)
+// ---------- Lernbewertung ----------
+// Vier Kriterien: Ruhe, Sitzplätze, WLAN, Steckdosen. Jeder Wert hat eine Herkunft:
+//   fakt     = Eintrag in OpenStreetMap (bestätigt)
+//   quelle   = aus Webquellen ausgewertet, ausdrücklich genannt (nicht selbst geprüft)
+//   vermutet = Schätzung nach Ortstyp oder aus Quellen nur abgeleitet / unsicher
+// Vermutungen zählen weniger, und der Score wird bei wenig Belegen zur Mitte (50) hingezogen,
+// damit ein bestätigter Ort nicht von einer Vermutung überholt wird.
+const LERN_KRIT = [["quiet", "Ruhe", 35], ["seating", "Sitzplätze", 25], ["wifi", "WLAN", 20], ["outlets", "Steckdosen", 20]];
+const STATUS_GEWICHT = { fakt: 1, quelle: 0.8, vermutet: 0.35 };
+const STATUS_TEXT = { fakt: "Bestätigt", quelle: "Laut Quellen", vermutet: "Vermutet" };
+const VERTRAUEN = { high: "hohes Vertrauen", medium: "mittleres Vertrauen", low: "niedriges Vertrauen" };
+
+function lernKriterien(s) {
+  const art = (s.type || "").toLowerCase();
+  const bib = art.includes("library"), cafe = art.includes("cafe") || art.includes("coffee");
+  const schaetz = bib ? { quiet: 5, seating: 4, wifi: 4, outlets: 3 } : cafe ? { quiet: 2, seating: 3, wifi: 3 } : {};
+  const r = s.research && s.research.score != null ? s.research : null;
+  const crit = (r && r.criteria) || {};
+  const basis = crit.basis || {};
+  return LERN_KRIT.map(([k, name, gewicht]) => {
+    let wert = null, status = null, quelle = "";
+    if ((k === "wifi" || k === "outlets") && s.osm && typeof s.osm[k] === "boolean") {
+      wert = s.osm[k] ? 5 : 1; status = "fakt"; quelle = "Eintrag in OpenStreetMap";
+    } else if (r && typeof crit[k] === "number") {
+      const genannt = basis[k] ? basis[k] === "stated" : r.confidence === "high";
+      wert = crit[k];
+      if (genannt && (r.confidence === "high" || r.confidence === "medium")) { status = "quelle"; quelle = "Aus Webquellen ausgewertet, " + VERTRAUEN[r.confidence]; }
+      else { status = "vermutet"; quelle = "Aus Webquellen nur abgeleitet, unsicher"; }
+    } else if (schaetz[k] != null) {
+      wert = schaetz[k]; status = "vermutet"; quelle = "Schätzung nach Ortstyp";
+    }
+    return { k, name, gewicht, wert, status, quelle };
+  });
+}
+
 function lernInfo(s) {
   if (s._lern) return s._lern;
-  let score = 0, rest = null;
-  const art = (s.type || "").toLowerCase();
-  if (art.includes("library")) score += 3;
-  else if (art.includes("cafe") || art.includes("coffee")) score += 1;
-  if (s.rating >= 4.3) score += 1;
-  if (s.ratingCount >= 100) score += 1;
+  const kriterien = lernKriterien(s);
+  let summe = 0, gew = 0, maxG = 0;
+  kriterien.forEach((c) => {
+    maxG += c.gewicht;
+    if (c.wert == null) return;
+    const g = c.gewicht * STATUS_GEWICHT[c.status];
+    summe += (g * (c.wert - 1)) / 4;
+    gew += g;
+  });
+  const sicherheit = gew / maxG;
+  const roh = gew ? (summe / gew) * 100 : 50;
+  let wert = 50 + (roh - 50) * (0.5 + 0.5 * sicherheit);
+  // Kleine Zuschläge: beliebt und noch lange geöffnet
+  let rest = null;
   const h = s.hours;
+  if (s.rating >= 4.3) wert += 3;
+  if (s.ratingCount >= 100) wert += 2;
   if (h && h.openNow === true) {
     rest = minutenBisSchluss(h.periods);
-    if (rest !== null) { if (rest >= 120) score += 1; if (rest >= 240) score += 1; }
+    if (rest !== null) { if (rest >= 120) wert += 3; if (rest >= 240) wert += 3; }
   }
-  if (s.osm && s.osm.wifi) score += 1;
-  if (s.osm && s.osm.outlets) score += 1;
-  if (h && h.openNow === false) score = 0;
-  s._lern = { score, tipp: score >= 4, rest };
+  const geschlossen = !!(h && h.openNow === false);
+  if (geschlossen) wert *= 0.5;
+  wert = Math.max(0, Math.min(100, Math.round(wert)));
+  s._lern = {
+    wert, roh: Math.round(roh), sicherheit, kriterien, rest, geschlossen,
+    sicherheitText: sicherheit >= 0.7 ? "gut belegt" : sicherheit >= 0.4 ? "teilweise belegt" : "überwiegend vermutet",
+    tipp: wert >= 65 && sicherheit >= 0.4 && !geschlossen,
+  };
   return s._lern;
 }
 
-// Gesamtwert für die Sortierung: KI-Recherche gilt mehr als die Schätzung
-function lernWert(s) {
-  if (s.research && s.research.score != null) return s.research.score;
-  return Math.round((lernInfo(s).score / 8) * 100);
-}
+// Gesamtwert für die Sortierung
+function lernWert(s) { return lernInfo(s).wert; }
 
-const KRITERIEN = [["quiet", "Ruhe"], ["ambience", "Ambiente"], ["seating", "Sitzplätze"], ["wifi", "WLAN"], ["outlets", "Steckdosen"]];
-const VERTRAUEN = { high: "hohes Vertrauen", medium: "mittleres Vertrauen", low: "niedriges Vertrauen" };
+// Recherche-Ergebnisse (mit Quellen) bleiben im Browser gespeichert, damit nichts doppelt angefragt wird
+const LERN_KEY = "spotfinder.recherche";
+let lernCache = null;
+function lernCacheLaden() {
+  if (lernCache) return lernCache;
+  try { const j = JSON.parse(localStorage.getItem(LERN_KEY) || "{}"); lernCache = j && typeof j === "object" && !Array.isArray(j) ? j : {}; }
+  catch (e) { lernCache = {}; }
+  return lernCache;
+}
+function lernCacheHolen(id) {
+  const e = lernCacheLaden()[id];
+  if (!e || !e.daten) return null;
+  const t = new Date(e.daten.researched_at || e.zeit).getTime();
+  const tage = (Date.now() - t) / 86400000;
+  return Number.isFinite(tage) && tage <= (e.daten.score == null ? 30 : 90) ? e.daten : null;
+}
+function lernCacheSpeichern(id, daten) {
+  const c = lernCacheLaden();
+  const { place_id, cached, ...rest } = daten;
+  c[id] = { zeit: Date.now(), daten: rest };
+  const ids = Object.keys(c);
+  if (ids.length > 150) ids.sort((x, y) => c[x].zeit - c[y].zeit).slice(0, ids.length - 150).forEach((k) => delete c[k]);
+  try { localStorage.setItem(LERN_KEY, JSON.stringify(c)); } catch (e) { /* Speicher gesperrt: nur für diese Sitzung */ }
+}
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -609,33 +685,34 @@ function el(tag, cls, text) {
   return e;
 }
 
-function zeigeResearch(box, r) {
-  box.innerHTML = "";
+function zeigeLernBewertung(box, s) {
+  box.replaceChildren();
+  const li = lernInfo(s);
+  const r = s.research;
   const b = el("div", "lbox");
-  if (r.score == null) {
-    b.appendChild(el("div", "lsum", r.summary || "Zu wenige Quellen für eine Bewertung."));
-    box.appendChild(b);
-    return;
-  }
   const kopf = el("div", "scorehead");
-  kopf.appendChild(el("b", "", r.score + "/100"));
-  kopf.appendChild(el("span", "", "Lern-Score · " + (VERTRAUEN[r.confidence] || "")));
+  kopf.appendChild(el("b", "", li.wert + "/100"));
+  kopf.appendChild(el("span", "", "Lern-Score · " + li.sicherheitText));
   b.appendChild(kopf);
-  if (r.summary) b.appendChild(el("div", "lsum", r.summary));
-  KRITERIEN.forEach(([k, name]) => {
-    const v = r.criteria && r.criteria[k];
+  if (r && r.summary) b.appendChild(el("div", "lsum", r.score == null ? r.summary : "Aus den Quellen: " + r.summary));
+  li.kriterien.forEach((c) => {
     const z = el("div", "crit");
-    z.appendChild(el("span", "", name));
-    if (typeof v === "number") {
-      const pips = el("span", "pips");
+    z.appendChild(el("span", "", c.name));
+    const rechts = el("span", "crit-r");
+    if (c.wert != null) {
+      const pips = el("span", "pips" + (c.status === "vermutet" ? " vermutet" : ""));
       pips.setAttribute("role", "img");
-      pips.setAttribute("aria-label", v + " von 5");
-      for (let i = 0; i < 5; i++) pips.appendChild(el("i", i < v ? "on" : ""));
-      z.appendChild(pips);
-    } else z.appendChild(el("span", "", "keine Angabe"));
+      pips.setAttribute("aria-label", c.wert + " von 5, " + STATUS_TEXT[c.status].toLowerCase());
+      for (let i = 0; i < 5; i++) pips.appendChild(el("i", i < c.wert ? "on" : ""));
+      rechts.appendChild(pips);
+      const badge = el("span", "badge " + c.status, STATUS_TEXT[c.status]);
+      badge.title = c.quelle;
+      rechts.appendChild(badge);
+    } else rechts.appendChild(el("span", "", "keine Angabe"));
+    z.appendChild(rechts);
     b.appendChild(z);
   });
-  if (r.sources && r.sources.length) {
+  if (r && r.sources && r.sources.length) {
     const q = el("div", "srcs", "Quellen: ");
     r.sources.forEach((src) => {
       if (!/^https?:\/\//.test(src.url)) return;
@@ -645,13 +722,25 @@ function zeigeResearch(box, r) {
     });
     b.appendChild(q);
   }
+  if (r && r.researched_at) {
+    const d = new Date(r.researched_at);
+    if (!isNaN(d)) b.appendChild(el("div", "srcs", "Recherche vom " + d.toLocaleDateString("de-DE") + " (gespeichert)"));
+  }
+  b.appendChild(el("div", "legende", "Bestätigt: Eintrag in OpenStreetMap. Laut Quellen: aus Webtexten ausgewertet, nicht geprüft. Vermutet: Schätzung."));
   box.appendChild(b);
 }
 
 function baueLernBereich(box, s) {
-  if (s.research) { zeigeResearch(box, s.research); return; }
+  if (!s.research) {
+    const c = lernCacheHolen(s.id);
+    if (c) { s.research = c; s._lern = null; }
+  }
   const art = (s.type || "").toLowerCase();
-  if (!(art.includes("cafe") || art.includes("coffee") || art.includes("library"))) return;
+  const lernArt = art.includes("cafe") || art.includes("coffee") || art.includes("library");
+  const hatOsm = !!(s.osm && (typeof s.osm.wifi === "boolean" || typeof s.osm.outlets === "boolean"));
+  const inLernen = !!(geladen && geladen.kat && geladen.kat.id === "lernen");
+  if (s.research || hatOsm || (inLernen && lernArt)) zeigeLernBewertung(box, s);
+  if (s.research || !lernArt) return;
   const btn = el("button", "btn", "Lernqualität prüfen");
   btn.type = "button";
   const fehler = el("div", "lernfehler");
@@ -664,7 +753,9 @@ function baueLernBereich(box, s) {
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || "Fehler");
       s.research = data;
-      zeigeResearch(box, data);
+      s._lern = null;
+      lernCacheSpeichern(s.id, data);
+      zeigeLernBewertung(box, s);
     } catch (err) {
       btn.disabled = false; btn.textContent = "Nochmal versuchen";
       fehler.textContent = err.message;
@@ -785,16 +876,19 @@ function osmZuordnen(spots, liste) {
 async function anreichern(spots) {
   const holen = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const osmUrl = "/api/osm?" + new URLSearchParams({ lat: me.lat, lng: me.lng, radius: Math.min(Number($("radius").value), 10000) });
-  const resUrl = "/api/learning-research?ids=" + encodeURIComponent(spots.slice(0, 20).map((s) => s.id).join(","));
+  // Schon im Browser gespeicherte Recherchen werden nicht erneut angefragt
+  spots.forEach((s) => { const c = lernCacheHolen(s.id); if (c) { s.research = c; s._lern = null; } });
+  const offen = spots.filter((s) => !s.research).slice(0, 20).map((s) => s.id);
+  const resUrl = "/api/learning-research?ids=" + encodeURIComponent(offen.join(","));
   const holenOsm = fetch(osmUrl).then(async (r) => {
     try {
       const j = await r.json();
       return r.ok ? j : { fehler: j.detail || j.error || "Status " + r.status };
     } catch (e) { return { fehler: "Status " + r.status }; }
   }).catch(() => ({ fehler: "keine Verbindung" }));
-  const [osm, res] = await Promise.all([holenOsm, holen(resUrl)]);
+  const [osm, res] = await Promise.all([holenOsm, offen.length ? holen(resUrl) : Promise.resolve(null)]);
   if (osm && osm.places) osmZuordnen(spots, osm.places);
-  if (res && res.items) spots.forEach((s) => { if (res.items[s.id]) s.research = res.items[s.id]; });
+  if (res && res.items) spots.forEach((s) => { if (res.items[s.id]) { s.research = res.items[s.id]; s._lern = null; lernCacheSpeichern(s.id, s.research); } });
   if (!osm || !osm.places) return "WLAN und Steckdosen: OpenStreetMap hat nicht geantwortet (" + ((osm && osm.fehler) || "unbekannt") + ").";
   const zugeordnet = spots.filter((s) => s.osm && (s.osm.wifi || s.osm.outlets)).length;
   return `OpenStreetMap: ${osm.places.length} Orte mit Angaben in der Nähe, bei ${zugeordnet} deiner Treffer gefunden.`;
