@@ -180,7 +180,20 @@
 
   /* Details beim Aufklappen */
   .details { margin-top:var(--s2); display:flex; flex-direction:column; gap:var(--s4); }
-  .week { border-top:1px solid var(--line); }
+  .spalte { display:flex; flex-direction:column; gap:var(--s4); min-width:0; }
+  .infos { margin:0; border-top:1px solid var(--line); }
+  .infos .row { display:grid; grid-template-columns:128px minmax(0,1fr); gap:var(--s3); padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; align-items:start; }
+  .infos dt { display:flex; align-items:center; gap:8px; color:var(--mute); }
+  .infos dd { margin:0; min-width:0; overflow-wrap:anywhere; }
+  .infos .sub { display:block; color:var(--mute); font-size:13px; }
+  .infos a { color:var(--brand); font-weight:600; text-decoration:none; }
+  .infos a:hover { text-decoration:underline; }
+  .infos .stat { font-weight:700; }
+  .infos .stat.open { color:var(--tint-ink); }
+  .infos .stat.closed { color:var(--bad); }
+  .balken { display:inline-block; vertical-align:middle; width:64px; height:6px; margin-left:var(--s2); border-radius:3px; background:var(--line-strong); overflow:hidden; }
+  .balken i { display:block; height:100%; width:var(--w); background:var(--star); }
+  .week h4 { margin:0; padding-bottom:6px; font:700 12px/1.2 var(--font-body); letter-spacing:.05em; text-transform:uppercase; color:var(--mute); border-bottom:1px solid var(--line); }
   .week div { display:flex; justify-content:space-between; gap:var(--s3); padding:8px 0; font-size:14px; color:var(--mute); border-bottom:1px solid var(--line); }
   .week .today { color:var(--ink); font-weight:700; }
   .foto img { width:100%; aspect-ratio:16/10; object-fit:cover; border-radius:var(--r); display:block; background:var(--tint); }
@@ -246,6 +259,7 @@
     .card { padding:var(--s4); }
     .card.big { padding:var(--s4); }
     .results-head { margin-top:var(--s5); }
+    .infos .row { grid-template-columns:104px minmax(0,1fr); }
     .ansicht .seg { max-width:none; }
     #map { height:clamp(360px, 62svh, 640px); }
     .sum { gap:var(--s4); }
@@ -279,6 +293,9 @@
 <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01" /> <path d="M2 8.82a15 15 0 0 1 20 0" /> <path d="M5 12.859a10 10 0 0 1 14 0" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /></symbol>
 <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5" /> <path d="M15 8V2" /> <path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z" /> <path d="M9 8V2" /></symbol>
 <symbol id="i-heart" viewBox="0 0 24 24"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+<symbol id="i-euro" viewBox="0 0 24 24"><path d="M4 10h12"/><path d="M4 14h9"/><path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2"/></symbol>
 <symbol id="i-lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /> <path d="M9 18h6" /> <path d="M10 22h4" /></symbol>
 </svg>
 
@@ -402,7 +419,7 @@ var letzterRadius = null;
 // Favoriten (localStorage). Gespeichert wird ein Schnappschuss, damit sie auch ohne neue Suche da sind.
 // Öffnungszeiten werden bewusst nicht gespeichert, weil "geöffnet" sonst veraltet wäre.
 const FAV_KEY = "spotfinder.favoriten";
-const FAV_FELDER = ["id", "name", "address", "lat", "lng", "kind", "url", "photo", "photoBy", "type", "rating", "ratingCount"];
+const FAV_FELDER = ["id", "name", "address", "lat", "lng", "kind", "url", "photo", "photoBy", "type", "rating", "ratingCount", "website", "phone", "priceLevel"];
 let favSpeicher = {}; // Ersatz, falls localStorage nicht verfügbar ist (z. B. privater Modus)
 function favLesen() {
   try {
@@ -783,6 +800,92 @@ async function anreichern(spots) {
   return `OpenStreetMap: ${osm.places.length} Orte mit Angaben in der Nähe, bei ${zugeordnet} deiner Treffer gefunden.`;
 }
 
+// ---------- Detailansicht: nur vorhandene Angaben werden gezeigt ----------
+const WOCHENTAGE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+const PREIS = {
+  PRICE_LEVEL_FREE: "kostenlos",
+  PRICE_LEVEL_INEXPENSIVE: "€ · günstig",
+  PRICE_LEVEL_MODERATE: "€€ · mittel",
+  PRICE_LEVEL_EXPENSIVE: "€€€ · gehoben",
+  PRICE_LEVEL_VERY_EXPENSIVE: "€€€€ · sehr gehoben",
+};
+function dauerText(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? h + " Std." + (m ? " " + m + " Min." : "") : m + " Min.";
+}
+function gehzeitText(m) {
+  if (!Number.isFinite(m) || m > 5000) return "";
+  return "ca. " + dauerText(Math.max(1, Math.round(m / 80))) + " zu Fuß";
+}
+function naechsteOeffnung(periods) {
+  if (!periods || !periods.length) return "";
+  const n = new Date(), W = 7 * 1440;
+  const jetzt = n.getDay() * 1440 + n.getHours() * 60 + n.getMinutes();
+  let best = null;
+  for (const p of periods) {
+    if (!p.open) continue;
+    const o = p.open.day * 1440 + (p.open.hour || 0) * 60 + (p.open.minute || 0);
+    const delta = (o - jetzt + W) % W || W;
+    if (!best || delta < best.delta) best = { delta, p };
+  }
+  if (!best) return "";
+  const tage = Math.floor((jetzt + best.delta) / 1440) - Math.floor(jetzt / 1440);
+  const uhr = String(best.p.open.hour || 0).padStart(2, "0") + ":" + String(best.p.open.minute || 0).padStart(2, "0");
+  return `öffnet ${tage === 0 ? "heute" : tage === 1 ? "morgen" : WOCHENTAGE[best.p.open.day]} um ${uhr}`;
+}
+function baueInfos(dl, s) {
+  const zeile = (icon, label, inhalt, unter) => {
+    const r = el("div", "row");
+    const dt = document.createElement("dt");
+    dt.innerHTML = ICO(icon, "s");
+    dt.appendChild(document.createTextNode(label));
+    const dd = document.createElement("dd");
+    if (typeof inhalt === "string") dd.textContent = inhalt; else dd.appendChild(inhalt);
+    (unter || []).filter(Boolean).forEach((t) => dd.appendChild(el("span", "sub", t)));
+    r.appendChild(dt); r.appendChild(dd);
+    dl.appendChild(r);
+  };
+  const link = (href, text) => {
+    const a = document.createElement("a");
+    a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = text;
+    return a;
+  };
+
+  if (s.rating) {
+    const w = el("span");
+    w.appendChild(el("b", null, zahl(s.rating)));
+    w.appendChild(document.createTextNode(" von 5"));
+    const b = el("span", "balken");
+    b.setAttribute("aria-hidden", "true");
+    b.style.setProperty("--w", Math.round((s.rating / 5) * 100) + "%");
+    b.appendChild(document.createElement("i"));
+    w.appendChild(b);
+    const n = Number(s.ratingCount) || 0;
+    zeile("star", "Bewertung", w, [n ? (n === 1 ? "1 Bewertung" : n.toLocaleString("de-DE") + " Bewertungen") : ""]);
+  }
+  if (Number.isFinite(s.dist)) zeile("map-pin", "Entfernung", distText(s.dist), [gehzeitText(s.dist)]);
+
+  const h = s.hours;
+  if (h && typeof h.openNow === "boolean") {
+    const rest = h.openNow ? minutenBisSchluss(h.periods) : null;
+    const heute = h.week && h.week.length === 7 ? h.week[heuteIndex()] : "";
+    const i = heute.indexOf(": ");
+    zeile("clock", "Status", el("span", "stat " + (h.openNow ? "open" : "closed"), h.openNow ? "Geöffnet" : "Geschlossen"), [
+      h.openNow ? (rest === Infinity ? "durchgehend geöffnet" : rest !== null && rest < 1440 ? "schließt in " + dauerText(rest) : "") : naechsteOeffnung(h.periods),
+      heute ? "Heute " + (i > 0 ? heute.slice(i + 2) : heute) : "",
+    ]);
+  }
+  if (PREIS[s.priceLevel]) zeile("euro", "Preis", PREIS[s.priceLevel]);
+  if (s.phone) zeile("phone", "Telefon", link("tel:" + String(s.phone).replace(/[^\d+]/g, ""), s.phone));
+  if (s.website) {
+    let u = null;
+    try { u = new URL(s.website); } catch (e) { /* ungültige Adresse: ausblenden */ }
+    if (u && (u.protocol === "https:" || u.protocol === "http:")) zeile("globe", "Webseite", link(u.href, u.hostname.replace(/^www\./, "")));
+  }
+  if (s.osm && typeof s.osm.wifi === "boolean") zeile("wifi", "WLAN", s.osm.wifi ? "Ja" : "Nein", [s.osm.wifi && s.osm.wifiKostenlos ? "kostenlos" : "", "Laut OpenStreetMap"]);
+  if (s.osm && typeof s.osm.outlets === "boolean") zeile("plug", "Steckdosen", s.osm.outlets ? "Ja" : "Nein", ["Laut OpenStreetMap"]);
+}
+
 function karte(s, gross) {
   const d = document.createElement("article");
   d.className = "card" + (gross ? " big" : "");
@@ -794,7 +897,7 @@ function karte(s, gross) {
       <a class="btn m" target="_blank" rel="noopener" aria-label="In Google Maps öffnen">Maps${ICO("external-link", "s")}</a>
       <button type="button" class="btn text tog" aria-expanded="false" hidden>Details${ICO("chevron-down", "s")}</button>
     </div>
-    <div class="details" hidden><div class="week"></div><div class="foto"></div></div>`;
+    <div class="details" hidden><div class="spalte"><dl class="infos"></dl><div class="week"></div></div><div class="foto"></div></div>`;
   d.querySelector("h3").textContent = s.name || "Unbekannt";
 
   // Favorit
@@ -860,18 +963,24 @@ function karte(s, gross) {
 
   const details = d.querySelector(".details"), tog = d.querySelector(".tog");
   const week = d.querySelector(".week"), fotoBox = d.querySelector(".foto");
-  if (hatWoche || s.photo) tog.hidden = false; else d.classList.add("nodetail");
+  const infos = d.querySelector(".infos");
+  baueInfos(infos, s);
+  const hatInfos = infos.children.length > 0;
+  if (!hatInfos) infos.hidden = true;
+  const hatDetails = hatWoche || s.photo || hatInfos;
+  if (hatDetails) tog.hidden = false; else d.classList.add("nodetail");
   if (!hatWoche) week.hidden = true;
 
   let gebaut = false, offen = false;
   function umschalten() {
-    if (!hatWoche && !s.photo) return;
+    if (!hatDetails) return;
     offen = !offen;
     details.hidden = !offen;
     tog.setAttribute("aria-expanded", String(offen));
     if (gebaut || !offen) return;
     gebaut = true;
     if (hatWoche) {
+      week.appendChild(el("h4", null, "Wochenübersicht"));
       s.hours.week.forEach((zeile, i) => {
         const z = document.createElement("div");
         const idx = zeile.indexOf(": ");
