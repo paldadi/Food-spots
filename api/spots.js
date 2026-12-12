@@ -38,8 +38,9 @@ const FIELD_MASK = [
   "places.googleMapsUri",
   "places.photos",
   "places.primaryType",
-  // Bewertungen und Öffnungszeiten gehören zur "Enterprise"-Stufe (1.000 frei im Monat)
-  ...(MIT_BEWERTUNGEN ? ["places.rating", "places.userRatingCount", "places.regularOpeningHours"] : []),
+  // Bewertungen, Öffnungszeiten, Webseite, Telefon und Preisniveau gehören alle zur "Enterprise"-Stufe
+  // (1.000 frei im Monat); die zusätzlichen Felder kosten also nicht mehr als Bewertungen allein.
+  ...(MIT_BEWERTUNGEN ? ["places.rating", "places.userRatingCount", "places.regularOpeningHours", "places.websiteUri", "places.nationalPhoneNumber", "places.priceLevel"] : []),
 ].join(",");
 
 // Schutz 1: Cache (gleiche Gegend + Kategorie = keine neue Google-Anfrage)
@@ -138,6 +139,9 @@ module.exports = async function handler(req, res) {
         : null,
       rating: p.rating || null,
       ratingCount: p.userRatingCount || 0,
+      website: p.websiteUri || null,
+      phone: p.nationalPhoneNumber || null,
+      priceLevel: p.priceLevel || null,
     }));
 
     cache.set(key, { zeit: Date.now(), places });
